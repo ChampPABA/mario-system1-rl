@@ -10,3 +10,6 @@ artifacts/
 .codegraph/
 .claude/
 runs/
+checkpoints/*
+!checkpoints/bc.zip
+!checkpoints/best.zip
