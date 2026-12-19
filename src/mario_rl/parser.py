@@ -92,8 +92,8 @@ def parse(ram: np.ndarray, info: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def to_vector(state: dict[str, Any]) -> np.ndarray:
-    """Student input in [-1, 1]; never uses the lookahead."""
+def to_vector(state: dict[str, Any], ram: np.ndarray) -> np.ndarray:
+    """Student input in [-1, 1], no lookahead; the env sets state["previous_action"]."""
     p = state["player"]
     vec = [p["x_speed"] / 48, p["y_speed"] / 8, p["y"] / 240, float(p["airborne"])]
     return np.clip(np.asarray(vec, dtype=np.float32), -1.0, 1.0)
