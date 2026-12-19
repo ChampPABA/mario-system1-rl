@@ -34,10 +34,11 @@ class MarioEnv(gymnasium.Env):
         self.observation_space = spaces.Box(-1.0, 1.0, (size,), np.float32)
 
     def _reset_state(self, noop: int = 0) -> dict[str, Any]:
-        _, self.info = self._env.reset()
+        screen, self.info = self._env.reset()
         self.noop = noop
         for _ in range(noop):
-            _, _, _, _, self.info = self._env.step(0)
+            screen, _, _, _, self.info = self._env.step(0)
+        self.screens = [screen.copy()]  # nes_py reuses its screen buffer
         self.frames = 0
         self.best_x, self.last_progress = int(self.info["x_pos"]), 0
         self.state = parse(self.ram, self.info) | {"previous_action": 0}
@@ -67,9 +68,11 @@ class MarioEnv(gymnasium.Env):
             and self.state["previous_action"] in WITHOUT_A
             and (self.ram[PLAYER_STATE] == 0)
         )
+        self.screens = []
         for i in range(FRAMES_PER_STEP):
             press = WITHOUT_A[action] if release and i == 0 else action
-            _, _, terminated, truncated, self.info = self._env.step(press)
+            screen, _, terminated, truncated, self.info = self._env.step(press)
+            self.screens.append(screen.copy())
             self.frames += 1
             if self.info["x_pos"] > self.best_x:
                 self.best_x, self.last_progress = int(self.info["x_pos"]), self.frames

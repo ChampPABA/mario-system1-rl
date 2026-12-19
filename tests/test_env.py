@@ -58,3 +58,11 @@ def test_seeded_start():
         noops.append(first)
     assert len(set(noops)) >= 3
     assert all(0 <= n <= 30 for n in noops)
+
+
+def test_step_keeps_its_frames():
+    env = MarioEnv()
+    env.reset(options={"noop": 0})
+    env.step(NOOP)
+    assert len(env.screens) == 4
+    assert all(s.shape == (240, 256, 3) for s in env.screens)
