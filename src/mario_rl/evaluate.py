@@ -61,6 +61,16 @@ def _report(result: dict[str, Any]) -> str:
                      for k, v in result.items())  # fmt: skip
 
 
+def load_model(path: Path) -> Any:
+    from stable_baselines3 import PPO
+
+    model = PPO.load(path, device="cpu")
+    size = MarioEnv().observation_space.shape
+    if model.observation_space.shape != size:
+        raise ValueError(f"model observation shape {model.observation_space.shape} != env {size}")
+    return model
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path)
@@ -73,15 +83,7 @@ def main() -> None:
         if args.jev_logs:
             result = summarize_jev_logs(args.jev_logs)
         elif args.model:
-            from stable_baselines3 import PPO
-
-            model = PPO.load(args.model, device="cpu")
-            size = MarioEnv().observation_space.shape
-            if model.observation_space.shape != size:
-                raise ValueError(
-                    f"model observation shape {model.observation_space.shape} != env {size}"
-                )
-            result = evaluate(model, args.episodes, args.seed)
+            result = evaluate(load_model(args.model), args.episodes, args.seed)
         else:
             parser.error("give --model or --jev-logs")
     except Exception as e:  # trust boundary: bad path, bad zip, wrong shape -> one line
