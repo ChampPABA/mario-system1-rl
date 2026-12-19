@@ -10,9 +10,14 @@ from gymnasium import spaces
 from nes_py.wrappers import JoypadSpace
 
 from mario_rl.parser import parse, to_vector
+from mario_rl.reward import reward
 
 ACTIONS: tuple[str, ...] = tuple("+".join(buttons) for buttons in SIMPLE_MOVEMENT)
 FRAMES_PER_STEP = 4
+STALL_FRAMES = 600  # no new best x for this long ends the episode as failed
+MAX_START_NOOP = 30
+PLAYER_STATE = 0x1D  # 0 = on the ground
+WITHOUT_A = {2: 1, 4: 3, 5: 0}  # NES needs A released between jumps
 
 
 def make_env() -> JoypadSpace:
@@ -27,9 +32,13 @@ class MarioEnv(gymnasium.Env):
         size = len(to_vector(self._reset_state(), self.ram))
         self.observation_space = spaces.Box(-1.0, 1.0, (size,), np.float32)
 
-    def _reset_state(self) -> dict[str, Any]:
+    def _reset_state(self, noop: int = 0) -> dict[str, Any]:
         _, self.info = self._env.reset()
+        self.noop = noop
+        for _ in range(noop):
+            _, _, _, _, self.info = self._env.step(0)
         self.frames = 0
+        self.best_x, self.last_progress = int(self.info["x_pos"]), 0
         self.state = parse(self.ram, self.info) | {"previous_action": 0}
         return self.state
 
@@ -45,22 +54,39 @@ class MarioEnv(gymnasium.Env):
         self, *, seed: int | None = None, options: dict[str, Any] | None = None
     ) -> tuple[np.ndarray, dict[str, Any]]:
         super().reset(seed=seed)
-        return to_vector(self._reset_state(), self.ram), {}
+        noop = (options or {}).get("noop")
+        if noop is None:
+            noop = int(self.np_random.integers(0, MAX_START_NOOP + 1))
+        return to_vector(self._reset_state(noop), self.ram), {}
 
     def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
-        x_before = self.state["player"]["x"]
-        for _ in range(FRAMES_PER_STEP):
-            _, _, terminated, truncated, self.info = self._env.step(action)
+        best_before = self.best_x
+        release = (
+            action in WITHOUT_A
+            and self.state["previous_action"] in WITHOUT_A
+            and (self.ram[PLAYER_STATE] == 0)
+        )
+        for i in range(FRAMES_PER_STEP):
+            press = WITHOUT_A[action] if release and i == 0 else action
+            _, _, terminated, truncated, self.info = self._env.step(press)
             self.frames += 1
-            if terminated or truncated:
+            if self.info["x_pos"] > self.best_x:
+                self.best_x, self.last_progress = int(self.info["x_pos"]), self.frames
+            if terminated or truncated or self.frames - self.last_progress >= STALL_FRAMES:
                 break
         self.state = parse(self.ram, self.info) | {"previous_action": action}
         cleared = bool(self.info["flag_get"])
         died = bool(self.info["death"]) or (terminated and not cleared)
-        reward = (self.state["player"]["x"] - x_before) / 10  # placeholder until the reward task
-        x = self.state["player"]["x"]
-        out = {"cleared": cleared, "died": died, "frames": self.frames, "x": x}
-        return to_vector(self.state, self.ram), reward, terminated or cleared, truncated, out
+        stalled = not (died or cleared) and self.frames - self.last_progress >= STALL_FRAMES
+        r = reward(self.best_x - best_before, died or stalled, cleared)
+        out = {
+            "cleared": cleared,
+            "died": died,
+            "stalled": stalled,
+            "frames": self.frames,
+            "x": self.state["player"]["x"],
+        }
+        return to_vector(self.state, self.ram), r, terminated or cleared or stalled, truncated, out
 
     def close(self) -> None:
         self._env.close()
