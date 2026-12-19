@@ -49,3 +49,20 @@ def test_next_stage_none_when_stage_never_changes():
     env = MarioEnv()
     env.reset(options={"noop": 0})
     assert env.frames_to_next_stage(cap=5) is None
+
+
+def test_wrong_shape_model(tmp_path):
+    import gymnasium
+    import pytest
+    from stable_baselines3 import PPO
+
+    from mario_rl.env import MarioEnv
+    from mario_rl.evaluate import load_model
+    from mario_rl.train import build_model, load_actor
+
+    other = tmp_path / "cartpole.zip"
+    PPO("MlpPolicy", gymnasium.make("CartPole-v1"), device="cpu").save(other)
+    with pytest.raises(ValueError, match="observation shape"):
+        load_model(other)  # eval and play load through this
+    with pytest.raises(ValueError, match="does not fit"):
+        load_actor(build_model(MarioEnv()), other)
