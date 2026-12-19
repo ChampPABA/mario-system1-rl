@@ -1,0 +1,47 @@
+[project]
+name = "mario-rl"
+version = "0.1.0"
+description = "Jev plays, a student clones it, then PPO speedruns Super Mario Bros. 1-1"
+license = "MIT"
+authors = [
+    { name = "ChampPABA", email = "164771846+ChampPABA@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "gym-super-mario-bros>=9.1.0",
+    "gymnasium>=1.4.0",
+    "nes-py>=9.0.1",
+    "numpy>=2.5.5",
+    "pygame-ce>=2.5.8",
+    "stable-baselines3>=2.9",
+    "tensorboard>=2.22.0",
+    "torch>=2.15",
+    "typesafe-sdk>=0.7.6",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.8,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
