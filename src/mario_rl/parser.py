@@ -23,7 +23,8 @@ MAX_ENEMIES = 3
 ENEMY_KINDS = {0x05: "hammer_bro", GOOMBA: "goomba", 0x07: "bloober", 0x0E: "cheep"}
 GROUND_ROW = 11  # rows 11-12 are the ground; Mario standing on it is in row 10
 LOOKAHEAD = 8  # tiles; the buffer holds little beyond the right screen edge
-POWERUPS = {"small": 0.0, "tall": 0.5, "fireball": 1.0}
+POWERUPS = ("small", "tall", "fireball")
+VECTOR_SIZE = 172
 
 
 def _signed(byte: int) -> int:
@@ -93,7 +94,21 @@ def parse(ram: np.ndarray, info: dict[str, Any]) -> dict[str, Any]:
 
 
 def to_vector(state: dict[str, Any], ram: np.ndarray) -> np.ndarray:
-    """Student input in [-1, 1], no lookahead; the env sets state["previous_action"]."""
+    """Student input in [-1, 1], no lookahead; the env sets state["previous_action"].
+
+    Layout (172): player 10, previous action one-hot 7, 3 enemies x (present, dx, dy, x_speed),
+    solid grid 13 rows x 11 cols (Mario's tile column -2..+8), row-major.
+    """
     p = state["player"]
-    vec = [p["x_speed"] / 48, p["y_speed"] / 8, p["y"] / 240, float(p["airborne"])]
-    return np.clip(np.asarray(vec, dtype=np.float32), -1.0, 1.0)
+    vec = np.zeros(VECTOR_SIZE, dtype=np.float32)
+    vec[:3] = p["x_speed"] / 48, p["y_speed"] / 8, p["y"] / 240
+    if ram[PLAYER_FLOAT] < 3:  # 3 = flagpole slide: no one-hot bit
+        vec[3 + ram[PLAYER_FLOAT]] = 1.0
+    vec[6 + POWERUPS.index(p["powerup"])] = 1.0
+    vec[9] = state["episode"]["time"] / 400
+    vec[10 + state["previous_action"]] = 1.0
+    for i, e in enumerate(state["enemies"]):
+        vec[17 + 4 * i : 21 + 4 * i] = 1.0, e["dx"] / 256, e["dy"] / 256, e["x_speed"] / 16
+    here = p["x"] // 16
+    vec[29:] = [_solid(ram, col, row) for row in range(13) for col in range(here - 2, here + 9)]
+    return np.clip(vec, -1.0, 1.0)
