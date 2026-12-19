@@ -24,13 +24,13 @@ class MarioEnv(gymnasium.Env):
     def __init__(self) -> None:
         self._env = make_env()
         self.action_space = spaces.Discrete(len(ACTIONS))
-        size = len(to_vector(self._reset_state()))
+        size = len(to_vector(self._reset_state(), self.ram))
         self.observation_space = spaces.Box(-1.0, 1.0, (size,), np.float32)
 
     def _reset_state(self) -> dict[str, Any]:
         _, self.info = self._env.reset()
         self.frames = 0
-        self.state = parse(self.ram, self.info)
+        self.state = parse(self.ram, self.info) | {"previous_action": 0}
         return self.state
 
     @property
@@ -45,7 +45,7 @@ class MarioEnv(gymnasium.Env):
         self, *, seed: int | None = None, options: dict[str, Any] | None = None
     ) -> tuple[np.ndarray, dict[str, Any]]:
         super().reset(seed=seed)
-        return to_vector(self._reset_state()), {}
+        return to_vector(self._reset_state(), self.ram), {}
 
     def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         x_before = self.state["player"]["x"]
@@ -54,13 +54,13 @@ class MarioEnv(gymnasium.Env):
             self.frames += 1
             if terminated or truncated:
                 break
-        self.state = parse(self.ram, self.info)
+        self.state = parse(self.ram, self.info) | {"previous_action": action}
         cleared = bool(self.info["flag_get"])
         died = bool(self.info["death"]) or (terminated and not cleared)
         reward = (self.state["player"]["x"] - x_before) / 10  # placeholder until the reward task
         x = self.state["player"]["x"]
         out = {"cleared": cleared, "died": died, "frames": self.frames, "x": x}
-        return to_vector(self.state), reward, terminated or cleared, truncated, out
+        return to_vector(self.state, self.ram), reward, terminated or cleared, truncated, out
 
     def close(self) -> None:
         self._env.close()
