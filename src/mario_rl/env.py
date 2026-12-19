@@ -16,6 +16,7 @@ ACTIONS: tuple[str, ...] = tuple("+".join(buttons) for buttons in SIMPLE_MOVEMEN
 FRAMES_PER_STEP = 4
 STALL_FRAMES = 600  # no new best x for this long ends the episode as failed
 MAX_START_NOOP = 30
+STAGE_BYTE = 0x075C
 PLAYER_STATE = 0x1D  # 0 = on the ground
 WITHOUT_A = {2: 1, 4: 3, 5: 0}  # NES needs A released between jumps
 
@@ -87,6 +88,16 @@ class MarioEnv(gymnasium.Env):
             "x": self.state["player"]["x"],
         }
         return to_vector(self.state, self.ram), r, terminated or cleared or stalled, truncated, out
+
+    def frames_to_next_stage(self, cap: int = 2000) -> int | None:
+        """After a clear: NOOP frames until the stage byte changes (1-2 loads); None at cap."""
+        raw = self._env.unwrapped
+        start = int(raw.ram[STAGE_BYTE])
+        for n in range(1, cap + 1):
+            raw._frame_advance(0)
+            if int(raw.ram[STAGE_BYTE]) != start:
+                return n
+        return None
 
     def close(self) -> None:
         self._env.close()

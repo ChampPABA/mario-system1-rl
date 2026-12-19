@@ -28,6 +28,8 @@ def play_episode(env: MarioEnv, jev: Any, lookahead: Lookahead, seed: int, log: 
             if terminated or truncated:
                 end = {"seed": seed, "cleared": info["cleared"], "died": info["died"]}
                 end |= {"x": info["x"], "frames": info["frames"], "steps": steps, "tokens": tokens}
+                after = env.frames_to_next_stage() if info["cleared"] else None
+                end["frames_to_next_stage"] = None if after is None else info["frames"] + after
                 log.write(json.dumps({"end": end}) + "\n")
                 return end
 
