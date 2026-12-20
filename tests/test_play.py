@@ -45,7 +45,7 @@ def test_sampled():
 
 
 class FakeJev:
-    def __init__(self, fail: bool = False) -> None:
+    def __init__(self, fail: bool = False, stage: str = "1-1") -> None:
         self.fail = fail
 
     def choose(self, state):
@@ -64,7 +64,7 @@ def test_jev_sampled(monkeypatch):
 
 
 def test_jev_api_error(monkeypatch):
-    monkeypatch.setattr(play, "JevPolicy", lambda: FakeJev(fail=True))
+    monkeypatch.setattr(play, "JevPolicy", lambda stage: FakeJev(fail=True))
     dash, env, player = Dashboard([BEST, "jev"], "jev"), MarioEnv(), JevPlayer()
     shown = []
 

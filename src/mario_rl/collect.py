@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from mario_rl.env import MarioEnv
+from mario_rl.env import MarioEnv, check_stage
 from mario_rl.jev import JevPolicy
 from mario_rl.lookahead import Lookahead
 
@@ -34,15 +34,22 @@ def play_episode(env: MarioEnv, jev: Any, lookahead: Lookahead, seed: int, log: 
                 return end
 
 
+def default_out(stage: str) -> Path:
+    return Path("artifacts/jev" if stage == "1-1" else f"artifacts/jev-{stage}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--episodes", type=int, default=30)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--out", type=Path, default=Path("artifacts/jev"))
+    parser.add_argument("--stage", default="1-1", help="1-1 .. 8-4")
+    parser.add_argument("--out", type=Path, default=None, help="default artifacts/jev[-<stage>]")
     args = parser.parse_args()
+    check_stage(args.stage)
+    args.out = args.out or default_out(args.stage)
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"jev-{datetime.now(UTC):%Y%m%dT%H%M%S}.jsonl"
-    env, jev, lookahead = MarioEnv(), JevPolicy(), Lookahead()
+    env, jev, lookahead = MarioEnv(args.stage), JevPolicy(stage=args.stage), Lookahead(args.stage)
     with path.open("w") as log:
         for i in range(args.episodes):
             end = play_episode(env, jev, lookahead, args.seed + i, log)

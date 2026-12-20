@@ -8,8 +8,9 @@ import typesafe_sdk
 from mario_rl.env import ACTIONS
 
 INSTRUCTIONS = (
-    "You control Mario in Super Mario Bros World 1-1. Goal: reach the flag at the far right "
-    "without dying. Pick the button combo to hold next; it is held for 8 frames.\n"
+    "You control Mario in Super Mario Bros World {stage}. Goal: reach the end of the stage at the "
+    "far right (the flag, or the exit pipe Mario walks into, as at the end of 1-2) without dying. "
+    "Pick the button combo to hold next; it is held for 8 frames.\n"
     "State fields: player.x is the level position in px; player.x_speed is in 1/16 px per frame "
     "(48 = full run, negative = moving left); player.y_speed < 0 means rising; player.airborne "
     "is true while jumping or falling. enemies are the nearest ones, dx/dy in px relative to Mario "
@@ -22,7 +23,7 @@ INSTRUCTIONS = (
     "safe, jump now. When both are safe, prefer the one with more progress_px. run progress_px "
     "near 0 means Mario is blocked by a wall or pipe: jump (right+A+B).\n"
     "A new jump needs A released first: holding A while landing does not jump again."
-)
+)  # format with stage=
 MODEL = "jev-latest"
 CRITERIA = {
     "NOOP": "Press nothing: stand still or coast, falling straight down if airborne.",
@@ -44,9 +45,11 @@ class Decision:
 
 
 class JevPolicy:
-    def __init__(self, client: Any = None) -> None:
+    def __init__(self, client: Any = None, stage: str = "1-1") -> None:
         self._client = client or typesafe_sdk.TypeSafeClient()
-        self._question = typesafe_sdk.Choice(instructions=INSTRUCTIONS, criteria=CRITERIA)
+        self._question = typesafe_sdk.Choice(
+            instructions=INSTRUCTIONS.format(stage=stage), criteria=CRITERIA
+        )
 
     def choose(self, state: dict[str, Any]) -> Decision:
         response = self._client.system_one(

@@ -92,7 +92,7 @@ def sample(probs: np.ndarray) -> int:
 
 class JevPlayer:
     def __init__(self, stage: str = "1-1") -> None:
-        self.jev = JevPolicy()  # raises without TYPESAFE_API_KEY
+        self.jev = JevPolicy(stage=stage)  # raises without TYPESAFE_API_KEY
         self.lookahead = Lookahead(stage)
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.decision: Any = None
