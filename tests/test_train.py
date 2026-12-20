@@ -7,7 +7,15 @@ import torch
 
 from mario_rl.bc import train_bc
 from mario_rl.env import MarioEnv
-from mario_rl.train import Progress, build_model, format_line, load_actor, resume, summary
+from mario_rl.train import (
+    Progress,
+    Ramp,
+    build_model,
+    format_line,
+    load_actor,
+    resume,
+    summary,
+)
 
 
 @pytest.fixture(scope="module")
@@ -131,3 +139,23 @@ def test_resume_best(monkeypatch, tmp_path):
     )
     progress.evaluate()
     assert (tmp_path / "best.zip").read_text() == "old"
+
+
+def test_ramp():
+    fresh = Ramp(0.01, 0.001, 0, 1000)
+    assert (fresh(1.0), fresh(0.5), fresh(0.0)) == pytest.approx((0.01, 0.0055, 0.001))
+    resumed = Ramp(1e-4, 1e-5, 600, 1000)  # sb3 progress: whole run; ramp: 600..1000
+    assert resumed(0.4) == pytest.approx(1e-4)
+    assert resumed(0.2) == pytest.approx(5.5e-5)
+    assert resumed(0.0) == pytest.approx(1e-5)
+
+
+def test_ent_coef_follows_ramp(tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    progress = Progress(tmp_path, 100_000, 100_000, ent=Ramp(0.01, 0.001, 0, 1000))
+    progress.model = SimpleNamespace(ent_coef=0.01, logger=MagicMock())
+    progress.num_timesteps = 500
+    progress._on_rollout_end()  # no episodes yet: the coefficient still moves
+    assert progress.model.ent_coef == pytest.approx(0.0055)

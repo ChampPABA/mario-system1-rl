@@ -123,6 +123,8 @@ def test_train_stage(monkeypatch, tmp_path):
         ["--resume", "missing.zip", "--steps", "10"],
         ["--resume", "checkpoints/best.zip", "--start", "checkpoints/best.zip", "--steps", "10"],
         ["--resume", "checkpoints/best.zip", "--steps", "1"],
+        ["--steps", "10", "--lr", "0", "1e-5"],
+        ["--steps", "10", "--ent-coef", "0.01", "-0.1"],
     ],
 )
 def test_resume_args(args):

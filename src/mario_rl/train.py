@@ -55,6 +55,20 @@ def load_actor(model: PPO, path: Path) -> None:
             raise ValueError(f"{path} does not fit this model ({name}): {e}".splitlines()[0]) from e
 
 
+class Ramp:
+    """Linear from start to end over the steps this command trains: 0..total, or done..total."""
+
+    def __init__(self, start: float, end: float, begin: int, total: int) -> None:
+        self.start, self.end, self.begin, self.total = start, end, begin, total
+
+    def at(self, step: float) -> float:
+        done = min(max((step - self.begin) / (self.total - self.begin), 0.0), 1.0)
+        return self.start + (self.end - self.start) * done
+
+    def __call__(self, progress_remaining: float) -> float:  # sb3 schedule: 1 at start, 0 at end
+        return self.at((1 - progress_remaining) * self.total)
+
+
 def saved_steps(path: Path) -> int:
     data, _, _ = load_from_zip_file(path, device="cpu")
     return data["num_timesteps"]
@@ -113,10 +127,16 @@ class Progress(BaseCallback):
     """Checkpoints, rolling episode stats and periodic eval with best.zip."""
 
     def __init__(
-        self, out: Path, save_every: int, eval_every: int, stage: str = "1-1", start: int = 0
+        self,
+        out: Path,
+        save_every: int,
+        eval_every: int,
+        stage: str = "1-1",
+        start: int = 0,
+        ent: Ramp | None = None,
     ) -> None:
         super().__init__()
-        self.stage = stage
+        self.stage, self.ent = stage, ent
         self.out, self.save_every, self.eval_every = out, save_every, eval_every
         # first save/eval after the resumed step count, on the same grid as a fresh run
         self.next_save = (start // save_every + 1) * save_every
@@ -163,6 +183,9 @@ class Progress(BaseCallback):
         return True
 
     def _on_rollout_end(self) -> None:
+        if self.ent is not None:  # sb3 takes ent_coef as a float; set it before each train()
+            self.model.ent_coef = self.ent.at(self.num_timesteps)
+            self.logger.record("train/ent_coef", self.model.ent_coef)
         if not self.episodes:
             return
         elapsed = max(time.monotonic() - self.start, 1e-9)
@@ -210,10 +233,17 @@ def main() -> None:
     parser.add_argument("--save-every", type=int, default=100_000)
     parser.add_argument("--eval-every", type=int, default=100_000)
     parser.add_argument("--stage", default="1-1", metavar="W-S", help="1-1 .. 8-4")
+    ramp = {"nargs": 2, "type": float, "metavar": ("START", "END")}
+    parser.add_argument("--lr", default=[3e-4, 3e-5], help="linear over this run", **ramp)
+    parser.add_argument("--ent-coef", default=[0.01, 0.001], help="linear over this run", **ramp)
     parser.add_argument("--out", type=Path, default=Path("checkpoints"))
     parser.add_argument("--logdir", type=Path, default=Path("runs"))
     args = parser.parse_args()
     check_stage(args.stage)
+    if min(args.lr) <= 0:
+        sys.exit("error: --lr values must be above 0")
+    if min(args.ent_coef) < 0:
+        sys.exit("error: --ent-coef values cannot be negative")
     if args.start and not args.start.is_file():
         sys.exit(f"error: start checkpoint not found: {args.start}")
     if args.resume and args.start:
@@ -245,7 +275,9 @@ def main() -> None:
         except ValueError as e:
             env.close()
             sys.exit(f"error: {e}")
-    callback = Progress(args.out, args.save_every, args.eval_every, args.stage, done)
+    model.learning_rate = model.lr_schedule = Ramp(*args.lr, done, args.steps)
+    ent = Ramp(*args.ent_coef, done, args.steps)
+    callback = Progress(args.out, args.save_every, args.eval_every, args.stage, done, ent)
     try:
         model.learn(args.steps - done, callback=callback, reset_num_timesteps=not args.resume)
     except KeyboardInterrupt:
