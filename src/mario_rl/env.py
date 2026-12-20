@@ -1,5 +1,6 @@
 """Wait-mode 1-1 env: one step = one 4-frame decision; the game waits for every decision."""
 
+from collections.abc import Callable
 from typing import Any
 
 import gym_super_mario_bros
@@ -92,12 +93,18 @@ class MarioEnv(gymnasium.Env):
         }
         return to_vector(self.state, self.ram), r, terminated or cleared or stalled, truncated, out
 
-    def frames_to_next_stage(self, cap: int = 2000) -> int | None:
-        """After a clear: NOOP frames until the stage byte changes (1-2 loads); None at cap."""
+    def frames_to_next_stage(
+        self, cap: int = 2000, on_frame: Callable[[np.ndarray], None] | None = None
+    ) -> int | None:
+        """After a clear: NOOP frames until the stage byte changes (1-2 loads); None at cap.
+
+        `on_frame(screen)` sees every frame (play draws the stage ending with it)."""
         raw = self._env.unwrapped
         start = int(raw.ram[STAGE_BYTE])
         for n in range(1, cap + 1):
             raw._frame_advance(0)
+            if on_frame is not None:
+                on_frame(raw.screen)
             if int(raw.ram[STAGE_BYTE]) != start:
                 return n
         return None
