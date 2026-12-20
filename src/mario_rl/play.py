@@ -371,7 +371,7 @@ def play_episode(
     view["status"] = (f"{result} in {info['frames']} frames  (R: next seed)", BAD)
     if info["cleared"]:
         last, after = finish_stage(dash, env, view)
-        loads = f"1-2 at {info['frames'] + after}" if after else "1-2 did not load"
+        loads = f"next stage at {info['frames'] + after}" if after else "next stage did not load"
         view["status"] = (f"CLEAR {info['frames']} f, {loads}  (R: next seed)", GOOD)
     while True:  # R / Q / M / a model pick raise out of show()
         dash.show(last, view, 30)
