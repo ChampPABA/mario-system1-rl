@@ -9,7 +9,7 @@ import numpy as np
 import pygame
 import pytest
 
-from mario_rl.audio import MAX_QUEUED, RomAudio
+from mario_rl.audio import AREA, MAX_QUEUED, RomAudio
 from mario_rl.env import MarioEnv
 from mario_rl.evaluate import load_model
 
@@ -19,10 +19,15 @@ def model():
     return load_model("checkpoints/best.zip")
 
 
+@pytest.fixture(scope="module")
+def model_1_2():
+    return load_model("checkpoints/1-2/best.zip")
+
+
 @pytest.fixture
-def mirrored():
+def mirrored(request):
     pygame.init()
-    audio, env = RomAudio(), MarioEnv()
+    audio, env = RomAudio(), MarioEnv(getattr(request, "param", "1-1"))
     audio.attach(env)
     frames: list[tuple[int, int]] = []  # (nes-py x, mirror x) after every frame
     step = env._env.step
@@ -59,6 +64,10 @@ def run(env, model, obs, steps):
     return obs
 
 
+def area_of(ram) -> list[int]:
+    return [int(ram[a]) for a in AREA]
+
+
 def test_mirror_follows_every_frame(mirrored, model):
     audio, env, frames = mirrored
     assert audio.available
@@ -66,6 +75,26 @@ def test_mirror_follows_every_frame(mirrored, model):
     run(env, model, obs, 400)  # jumps back to back: the A release frame is mirrored
     assert len(frames) > 1000 and in_step(frames)
     assert max(int(np.abs(c).max()) for c in audio.due) > 1000  # music, not silence
+
+
+@pytest.mark.parametrize("mirrored", ["1-2"], indirect=True)
+def test_area_change(mirrored, model_1_2):
+    """1-2 exit pipe: nes-py skips frames the mirror never sees; the mirror must catch up."""
+    audio, env, frames = mirrored
+    obs, _ = env.reset(seed=2)  # a seed that clears 1-2 with checkpoints/1-2/best.zip
+    run(env, model_1_2, obs, 2000)
+    assert env.info["flag_get"]
+    assert area_of(audio.ram()) == area_of(env.ram)
+    # after a resync the mirror is level with nes-py, not a frame behind: within 3 px (a frame)
+    assert all(abs(mine - theirs) <= 3 for mine, theirs in frames[-100:])
+    assert audio.resyncs >= 1
+
+
+def test_no_resync_on_1_1(mirrored, model):
+    audio, env, _ = mirrored
+    obs, _ = env.reset(seed=3)
+    run(env, model, obs, 2000)
+    assert audio.frames > 1000 and audio.resyncs == 0
 
 
 def test_restart_resyncs(mirrored, model):
