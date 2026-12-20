@@ -134,6 +134,11 @@ class RomAudio:
         if not self.muted:
             self.due.append(self.retro.em.get_audio().copy())
 
+    def drop_unshown(self) -> None:
+        """Forget sound of frames that never reach the screen (the NOOP start after a reset);
+        left in, they would put every later frame's sound that many frames behind."""
+        self.due.clear()
+
     def pump(self) -> None:
         """Called once per shown frame: release that frame's sound and keep the mixer fed."""
         if self.due:

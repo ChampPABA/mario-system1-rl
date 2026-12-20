@@ -326,6 +326,7 @@ def play_episode(
     dash: Dashboard, env: MarioEnv, player: Any, seed: int, max_steps: int | None
 ) -> None:
     obs, _ = env.reset(seed=seed)
+    dash.audio.drop_unshown()  # the NOOP start is not drawn, so its sound must not queue either
     view: dict[str, Any] = {
         "status": ("Playing", ACCENT), "seed": seed, "x": env.state["player"]["x"], "frames": 0,
         "latency_ms": 0.0, "reward": 0.0, "total": 0.0, "probs": None, "action": -1,
