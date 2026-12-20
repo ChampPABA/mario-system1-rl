@@ -1,4 +1,5 @@
 import json
+from collections import deque
 
 import numpy as np
 import pytest
@@ -6,7 +7,7 @@ import torch
 
 from mario_rl.bc import train_bc
 from mario_rl.env import MarioEnv
-from mario_rl.train import build_model, load_actor
+from mario_rl.train import build_model, format_line, load_actor, summary
 
 
 @pytest.fixture(scope="module")
@@ -59,3 +60,34 @@ def test_bc_learns_action_from_one_vector_value(env, tmp_path):
             log.write(json.dumps({"end": {"seed": seed}}) + "\n")
     accuracy = train_bc(build_model(env), tmp_path, epochs=15)
     assert accuracy > 0.8
+
+
+def fake_infos(clears):
+    """10 episodes: 3 cleared (frames 1000/1100/1200), 5 died, 2 stalled."""
+    kinds = ["cleared"] * 3 + ["died"] * 5 + ["stalled"] * 2
+    frames = [1000, 1100, 1200] + [300] * 7
+    return [
+        {
+            kind: i < clears if kind == "cleared" else True,
+            "frames": f,
+            "x": 1000 + 100 * i,
+            "episode": {"r": 100.0 + i},
+        }
+        for i, (kind, f) in enumerate(zip(kinds, frames, strict=True))
+    ]
+
+
+def test_summary():
+    line = format_line(245_760, 812, summary(deque(fake_infos(3))), 4.1, 1020)
+    assert "clear 30.0%  death 50.0%  stall 20.0%" in line
+    assert "x mean 1450.0  max 1900" in line
+    assert "rew mean 104.5" in line
+    assert "flag frames 1100.0" in line
+    assert line.startswith("[step   245,760] eps   812 | ")
+    assert line.endswith("| 4.1 min  1,020 sps")
+    no_clear = [dict(i, cleared=False) for i in fake_infos(3)]
+    assert "flag frames -" in format_line(1, 10, summary(deque(no_clear)), 0.0, 1)
+
+
+def test_summary_empty():
+    assert summary(deque())["episodes"] == 0

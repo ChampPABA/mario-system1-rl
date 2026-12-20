@@ -103,7 +103,12 @@ def test_train_stage(monkeypatch, tmp_path):
 
     def fake(model, episodes, seed, stage="1-1"):
         seen["stage"] = stage
-        return {"clear_rate": 0.0, "median_frames_to_flag": None}
+        return {
+            "clear_rate": 0.0,
+            "death_rate": 0.0,
+            "stall_rate": 1.0,
+            "median_frames_to_flag": None,
+        }
 
     monkeypatch.setattr(evaluate_module, "evaluate", fake)
     progress = Progress(tmp_path, 1, 1, stage="1-2")
