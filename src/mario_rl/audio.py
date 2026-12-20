@@ -7,17 +7,19 @@ sound effects follow the picture. Nothing here touches MarioEnv.step: the env is
 
 import hashlib
 import shutil
+from collections import deque
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pygame
 from gym_super_mario_bros.actions import SIMPLE_MOVEMENT
 
 GAME = "SuperMarioBros-Nes-v0"
 CACHE = Path.home() / ".cache" / "mario_rl" / "retro"
 NES_FPS = 60.0988  # the APU's frame rate; display runs at play.FPS
-START_FRAMES = 3  # buffered before playback starts, so the stream does not underrun at once
+START_FRAMES = 2  # shown frames gathered before the stream (re)starts, a cushion against jitter
+MAX_QUEUED = 3  # shown frames waiting for the mixer; older ones are dropped so delay cannot grow
+CHUNK = 256  # mixer buffer in samples (~8 ms)
 SYNC_RAM = [a for a in range(0x800) if not 0x100 <= a < 0x200]  # all RAM except the CPU stack
 
 
@@ -42,8 +44,14 @@ def integration(root: Path = CACHE) -> Path:
 
 
 class RomAudio:
+    live: RomAudio | None = None  # stable-retro allows one emulator per process
+
     def __init__(self, display_fps: int = 60) -> None:
-        self.muted, self.frames, self.pending = False, 0, []
+        if RomAudio.live is not None:
+            RomAudio.live.close()
+        self.muted, self.frames = False, 0
+        self.due: deque[np.ndarray] = deque()  # emulated, waiting for their frame to be shown
+        self.out: list[np.ndarray] = []  # shown, waiting for the mixer
         self.retro: Any = None
         self.channel: Any = None
         try:
@@ -61,20 +69,23 @@ class RomAudio:
         except Exception:  # stable-retro missing or the ROM will not load: play stays silent
             return
         try:
+            import pygame
+
             # played a hair slower so the APU's 60.0988 frames last as long as display frames
             rate = round(retro.em.get_audio_rate() * display_fps / NES_FPS)
             pygame.mixer.quit()  # pygame.init() may have opened it at 44.1 kHz already
-            pygame.mixer.init(rate, -16, 2, 512, allowedchanges=0)  # SDL converts to the device
+            pygame.mixer.init(rate, -16, 2, CHUNK, allowedchanges=0)  # SDL converts for the device
             self.channel = pygame.mixer.Channel(0)
         except Exception:  # no audio device
             retro.close()
             return
         self.retro = retro
+        RomAudio.live = self
         self.buttons = [self._press(names, retro.buttons) for names in SIMPLE_MOVEMENT]
 
     @staticmethod
     def _press(names: list[str], buttons: list[str | None]) -> np.ndarray:
-        out = np.zeros(len(buttons), np.int8)
+        out = np.zeros(len(buttons), np.uint8)
         for name in names:
             if name != "NOOP":
                 out[buttons.index(name.upper())] = 1
@@ -113,33 +124,40 @@ class RomAudio:
         self.frames = 0
 
     def step(self, press: int) -> None:
-        """Advance the mirror one frame and buffer its sound unless muted; show() pumps it."""
+        """Advance the mirror one frame; its sound waits until show() puts that frame on screen."""
         if not self.available:
             return
-        self.retro.step(self.buttons[press])
+        # the emulator itself, not the gym env: no done check (Mario may die), no picture
+        self.retro.em.set_button_mask(self.buttons[press], 0)
+        self.retro.em.step()
         self.frames += 1
         if not self.muted:
-            self.pending.append(self.retro.em.get_audio().copy())
+            self.due.append(self.retro.em.get_audio().copy())
 
     def pump(self) -> None:
-        """Hand buffered frames to the mixer: start once START_FRAMES are in, then keep a queue."""
-        if not self.pending or self.muted:
+        """Called once per shown frame: release that frame's sound and keep the mixer fed."""
+        if self.due:
+            self.out.append(self.due.popleft())
+            del self.out[:-MAX_QUEUED]
+        if not self.out:
             return
-        if self.channel.get_busy():
-            if self.channel.get_queue() is not None:
-                return
+        if not self.channel.get_busy():
+            if len(self.out) >= START_FRAMES:
+                self.channel.play(self._sound())
+        elif self.channel.get_queue() is None:
             self.channel.queue(self._sound())
-        elif len(self.pending) >= START_FRAMES:
-            self.channel.play(self._sound())
 
     def _sound(self) -> Any:
-        chunk = np.ascontiguousarray(np.concatenate(self.pending))
-        self.pending = []
+        import pygame
+
+        chunk = np.ascontiguousarray(np.concatenate(self.out))
+        self.out = []
         return pygame.sndarray.make_sound(chunk)
 
     def flush(self) -> None:
-        """Drop everything buffered or playing (restart, model switch, mute)."""
-        self.pending = []
+        """Drop everything not yet heard (restart, model switch, mute)."""
+        self.due.clear()
+        self.out = []
         if self.channel is not None:
             self.channel.stop()
 
@@ -149,9 +167,13 @@ class RomAudio:
             self.flush()
 
     def ram(self) -> np.ndarray:
+        self.retro.data.update_ram()
         return self.retro.get_ram()
 
     def close(self) -> None:
         self.flush()
         if self.retro is not None:
             self.retro.close()
+        self.channel = self.retro = None
+        if RomAudio.live is self:
+            RomAudio.live = None

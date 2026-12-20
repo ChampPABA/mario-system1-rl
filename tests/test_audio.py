@@ -9,7 +9,7 @@ import numpy as np
 import pygame
 import pytest
 
-from mario_rl.audio import RomAudio
+from mario_rl.audio import MAX_QUEUED, RomAudio
 from mario_rl.env import MarioEnv
 from mario_rl.evaluate import load_model
 
@@ -65,7 +65,7 @@ def test_mirror_follows_every_frame(mirrored, model):
     obs, _ = env.reset(seed=3)  # 25 NOOP start frames go through the mirror too
     run(env, model, obs, 400)  # jumps back to back: the A release frame is mirrored
     assert len(frames) > 1000 and in_step(frames)
-    assert max(int(np.abs(c).max()) for c in audio.pending) > 1000  # music, not silence
+    assert max(int(np.abs(c).max()) for c in audio.due) > 1000  # music, not silence
 
 
 def test_restart_resyncs(mirrored, model):
@@ -74,8 +74,8 @@ def test_restart_resyncs(mirrored, model):
     run(env, model, obs, 60)
     audio.pump()
     obs, _ = env.reset(seed=5)  # R or a model pick resets the env
-    assert len(audio.pending) == env.noop  # old sound dropped, only the new NOOP start is in
-    assert not audio.channel.get_busy()
+    assert len(audio.due) == env.noop  # old sound dropped, only the new NOOP start is in
+    assert audio.out == []
     frames.clear()
     run(env, model, obs, 80)
     assert in_step(frames)
@@ -86,12 +86,27 @@ def test_mute(mirrored, model):
     obs, _ = env.reset(seed=1)
     audio.toggle()
     obs = run(env, model, obs, 40)
-    assert audio.label == "Unmute" and audio.pending == [] and audio.frames > 100
+    assert audio.label == "Unmute" and not audio.due and audio.frames > 100
     audio.pump()
-    assert not audio.channel.get_busy()
+    assert audio.out == []
     audio.toggle()
     run(env, model, obs, 40)
-    assert len(audio.pending) > 0 and in_step(frames)  # still with the picture after unmute
+    assert len(audio.due) > 0 and in_step(frames)  # still with the picture after unmute
+
+
+def test_sound_waits_for_its_frame(mirrored, model):
+    audio, env, _ = mirrored
+    obs, _ = env.reset(seed=0, options={"noop": 0})
+    env.step(1)  # one decision = 4 emulated frames, not yet on screen
+    assert len(audio.due) == 4 and len(audio.out) == 0
+    audio.pump()  # the first of them is shown
+    assert len(audio.due) == 3 and len(audio.out) == 1  # waits for a second shown frame
+    for _ in range(50):  # shown faster than heard: the mixer queue stays bounded
+        if env.step(1)[2]:
+            env.reset(seed=0)
+        while audio.due:
+            audio.pump()
+    assert len(audio.out) <= MAX_QUEUED
 
 
 def test_no_audio_device(monkeypatch, model):
