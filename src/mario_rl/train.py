@@ -1,4 +1,4 @@
-"""PPO on wait-mode 1-1, optionally starting from the BC actor."""
+"""PPO on wait-mode Mario (any stage, 1-1 by default), optionally starting from the BC actor."""
 
 import argparse
 import contextlib
@@ -16,7 +16,7 @@ from stable_baselines3.common.save_util import load_from_zip_file
 from stable_baselines3.common.utils import LinearSchedule
 from stable_baselines3.common.vec_env import SubprocVecEnv
 
-from mario_rl.env import MarioEnv
+from mario_rl.env import MarioEnv, check_stage
 
 ACTOR = ("mlp_extractor.policy_net", "action_net")
 
@@ -63,8 +63,9 @@ def checkpoint(model: PPO, out: Path) -> Path:
 class Progress(BaseCallback):
     """Checkpoints, rolling episode stats and periodic eval with best.zip."""
 
-    def __init__(self, out: Path, save_every: int, eval_every: int) -> None:
+    def __init__(self, out: Path, save_every: int, eval_every: int, stage: str = "1-1") -> None:
         super().__init__()
+        self.stage = stage
         self.out, self.save_every, self.eval_every = out, save_every, eval_every
         self.next_save, self.next_eval = save_every, eval_every
         self.episodes: deque[dict] = deque(maxlen=100)
@@ -93,7 +94,7 @@ class Progress(BaseCallback):
     def evaluate(self) -> None:
         from mario_rl.evaluate import evaluate  # lazy: written by another module owner
 
-        result = evaluate(self.model, 20, 1000)
+        result = evaluate(self.model, 20, 1000, stage=self.stage)
         clear, median = result["clear_rate"], result["median_frames_to_flag"]
         minutes = (time.monotonic() - self.start) / 60
         self.logger.record("eval/clear_rate", clear)
@@ -119,13 +120,21 @@ def main() -> None:
     parser.add_argument("--envs", type=int, default=16)
     parser.add_argument("--save-every", type=int, default=100_000)
     parser.add_argument("--eval-every", type=int, default=100_000)
+    parser.add_argument("--stage", default="1-1", metavar="W-S", help="1-1 .. 8-4")
     parser.add_argument("--out", type=Path, default=Path("checkpoints"))
     parser.add_argument("--logdir", type=Path, default=Path("runs"))
     args = parser.parse_args()
+    check_stage(args.stage)
     if args.start and not args.start.is_file():
         sys.exit(f"error: start checkpoint not found: {args.start}")
     args.out.mkdir(parents=True, exist_ok=True)
-    env = make_vec_env(MarioEnv, n_envs=args.envs, seed=0, vec_env_cls=SubprocVecEnv)
+    env = make_vec_env(
+        MarioEnv,
+        n_envs=args.envs,
+        seed=0,
+        vec_env_cls=SubprocVecEnv,
+        env_kwargs={"stage": args.stage},
+    )
     model = build_model(env, tensorboard_log=str(args.logdir))
     if args.start:
         try:
@@ -133,7 +142,7 @@ def main() -> None:
         except ValueError as e:
             env.close()
             sys.exit(f"error: {e}")
-    callback = Progress(args.out, args.save_every, args.eval_every)
+    callback = Progress(args.out, args.save_every, args.eval_every, args.stage)
     try:
         model.learn(args.steps, callback=callback)
     except KeyboardInterrupt:

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from mario_rl.env import MarioEnv
+from mario_rl.env import MarioEnv, check_stage
 
 
 def _summary(ends: list[dict[str, Any]]) -> dict[str, Any]:
@@ -28,8 +28,8 @@ def _summary(ends: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def evaluate(model: Any, episodes: int, seed: int) -> dict[str, Any]:
-    env = MarioEnv()
+def evaluate(model: Any, episodes: int, seed: int, stage: str = "1-1") -> dict[str, Any]:
+    env = MarioEnv(stage)
     ends = []
     for i in range(episodes):
         obs, _ = env.reset(seed=seed + i)
@@ -77,13 +77,15 @@ def main() -> None:
     parser.add_argument("--jev-logs", type=Path)
     parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--stage", default="1-1", metavar="W-S", help="1-1 .. 8-4")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
+    check_stage(args.stage)
     try:
         if args.jev_logs:
             result = summarize_jev_logs(args.jev_logs)
         elif args.model:
-            result = evaluate(load_model(args.model), args.episodes, args.seed)
+            result = evaluate(load_model(args.model), args.episodes, args.seed, args.stage)
         else:
             parser.error("give --model or --jev-logs")
     except Exception as e:  # trust boundary: bad path, bad zip, wrong shape -> one line

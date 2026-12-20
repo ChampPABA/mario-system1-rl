@@ -151,7 +151,7 @@ def test_stage_end():
         play_episode(dash, env, Steady(load_model(BEST)), seed=0, max_steps=None)
     assert seen.count("Clear! finishing the stage") > 300  # slide, castle, tally shown
     assert env._env.unwrapped.ram[STAGE_BYTE] == 1  # 1-2 has loaded
-    assert "1-2 at" in seen[-1]
+    assert "next stage at" in seen[-1]
     picture, sound = ([pair[k] for pair in stages].index(1) for k in (0, 1))
     assert abs(picture - sound) <= 1  # the sound emulator reaches 1-2 with the picture
     dash.audio.close()

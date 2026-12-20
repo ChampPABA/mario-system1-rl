@@ -66,3 +66,13 @@ def test_step_keeps_its_frames():
     env.step(NOOP)
     assert len(env.screens) == 4
     assert all(s.shape == (240, 256, 3) for s in env.screens)
+
+
+def test_stage():
+    env = MarioEnv("1-2")
+    env.reset(options={"noop": 0})
+    assert env.ram[0x075F] == 0 and env.ram[0x075C] == 1
+    default = MarioEnv()
+    assert env.observation_space.shape == default.observation_space.shape
+    default.reset(options={"noop": 0})
+    assert default.ram[0x075C] == 0

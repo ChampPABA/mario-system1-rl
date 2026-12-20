@@ -1,6 +1,11 @@
 import json
+import os
 import subprocess
 import sys
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
 
 from mario_rl.env import MarioEnv
 from mario_rl.evaluate import summarize_jev_logs
@@ -66,3 +71,41 @@ def test_wrong_shape_model(tmp_path):
         load_model(other)  # eval and play load through this
     with pytest.raises(ValueError, match="does not fit"):
         load_actor(build_model(MarioEnv()), other)
+
+
+@pytest.mark.parametrize("stage", ["9-1", "abc"])
+@pytest.mark.parametrize(
+    ("module", "args"),
+    [
+        ("mario_rl.train", ["--steps", "1"]),
+        ("mario_rl.evaluate", ["--model", "checkpoints/best.zip"]),
+        ("mario_rl.play", []),
+    ],
+)
+def test_bad_stage(module, args, stage):
+    env = os.environ | {"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
+    result = subprocess.run(
+        [sys.executable, "-m", module, "--stage", stage, *args],
+        capture_output=True, text=True, env=env, timeout=60,
+    )  # fmt: skip
+    assert result.returncode == 1
+    lines = result.stderr.strip().splitlines()
+    assert len(lines) == 1 and lines[0].startswith("error:")
+
+
+def test_train_stage(monkeypatch, tmp_path):
+    """The in-training eval runs on the stage the run trains on."""
+    from mario_rl import evaluate as evaluate_module
+    from mario_rl.train import Progress
+
+    seen = {}
+
+    def fake(model, episodes, seed, stage="1-1"):
+        seen["stage"] = stage
+        return {"clear_rate": 0.0, "median_frames_to_flag": None}
+
+    monkeypatch.setattr(evaluate_module, "evaluate", fake)
+    progress = Progress(tmp_path, 1, 1, stage="1-2")
+    progress.model = SimpleNamespace(save=lambda path: None, logger=MagicMock())
+    progress.evaluate()
+    assert seen["stage"] == "1-2"
