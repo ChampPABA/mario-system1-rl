@@ -100,7 +100,7 @@ def test_sound_waits_for_its_frame(mirrored, model):
     env.step(1)  # one decision = 4 emulated frames, not yet on screen
     assert len(audio.due) == 4 and len(audio.out) == 0
     audio.pump()  # the first of them is shown
-    assert len(audio.due) == 3 and len(audio.out) == 1  # waits for a second shown frame
+    assert len(audio.due) == 3 and audio.out == [] and audio.channel.get_busy()  # heard now
     for _ in range(50):  # shown faster than heard: the mixer queue stays bounded
         if env.step(1)[2]:
             env.reset(seed=0)
