@@ -16,8 +16,8 @@ PROBES = {"run": ACTIONS.index("right+B"), "jump": ACTIONS.index("right+A+B")}
 class Lookahead:
     """Owns a separate simulator, so the real env's wrapper bookkeeping is never touched."""
 
-    def __init__(self) -> None:
-        self._sim = make_env()
+    def __init__(self, stage: str = "1-1") -> None:
+        self._sim = make_env(stage)
         self._sim.reset()
 
     def probe(self, snapshot: Any) -> dict[str, dict[str, Any]]:

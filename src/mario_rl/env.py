@@ -22,14 +22,15 @@ PLAYER_STATE = 0x1D  # 0 = on the ground
 WITHOUT_A = {2: 1, 4: 3, 5: 0}  # NES needs A released between jumps
 
 
-def make_env() -> JoypadSpace:
-    """A fresh 1-1 emulator; RAM via `env.unwrapped.ram`."""
-    return JoypadSpace(gym_super_mario_bros.make("SuperMarioBros-1-1-v0"), SIMPLE_MOVEMENT)
+def make_env(stage: str = "1-1") -> JoypadSpace:
+    """A fresh emulator on `stage` (e.g. "1-2"); RAM via `env.unwrapped.ram`."""
+    return JoypadSpace(gym_super_mario_bros.make(f"SuperMarioBros-{stage}-v0"), SIMPLE_MOVEMENT)
 
 
 class MarioEnv(gymnasium.Env):
-    def __init__(self) -> None:
-        self._env = make_env()
+    def __init__(self, stage: str = "1-1") -> None:
+        self.stage = stage
+        self._env = make_env(stage)
         self.action_space = spaces.Discrete(len(ACTIONS))
         size = len(to_vector(self._reset_state(), self.ram))
         self.observation_space = spaces.Box(-1.0, 1.0, (size,), np.float32)
