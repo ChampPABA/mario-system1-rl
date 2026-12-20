@@ -13,3 +13,6 @@ runs/
 checkpoints/*
 !checkpoints/bc.zip
 !checkpoints/best.zip
+!checkpoints/1-2/
+checkpoints/1-2/*
+!checkpoints/1-2/best.zip
