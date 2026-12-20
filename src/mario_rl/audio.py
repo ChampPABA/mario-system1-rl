@@ -7,6 +7,7 @@ sound effects follow the picture. Nothing here touches MarioEnv.step: the env is
 
 import hashlib
 import shutil
+import time
 from collections import deque
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,6 @@ from gym_super_mario_bros.actions import SIMPLE_MOVEMENT
 GAME = "SuperMarioBros-Nes-v0"
 CACHE = Path.home() / ".cache" / "mario_rl" / "retro"
 NES_FPS = 60.0988  # the APU's frame rate; display runs at play.FPS
-START_FRAMES = 2  # shown frames gathered before the stream (re)starts, a cushion against jitter
 MAX_QUEUED = 3  # shown frames waiting for the mixer; older ones are dropped so delay cannot grow
 CHUNK = 256  # mixer buffer in samples (~8 ms)
 SYNC_RAM = [a for a in range(0x800) if not 0x100 <= a < 0x200]  # all RAM except the CPU stack
@@ -142,10 +142,22 @@ class RomAudio:
         if not self.out:
             return
         if not self.channel.get_busy():
-            if len(self.out) >= START_FRAMES:
-                self.channel.play(self._sound())
+            self.channel.play(self._sound())
         elif self.channel.get_queue() is None:
             self.channel.queue(self._sound())
+
+    def pace(self, cap: float = 0.05) -> bool:
+        """The audio clock paces the picture: wait until the frame before this one has been heard.
+
+        False when nothing is playing (muted, no audio, Jev thinking): show() falls back to its
+        clock. Display and sound then share one clock, so the stream neither runs dry nor queues up.
+        """
+        if not self.available or self.muted or not self.channel.get_busy():
+            return False
+        end = time.perf_counter() + cap
+        while self.channel.get_queue() is not None and time.perf_counter() < end:
+            time.sleep(0.001)
+        return True
 
     def _sound(self) -> Any:
         import pygame

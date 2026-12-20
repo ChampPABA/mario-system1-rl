@@ -198,7 +198,8 @@ class Dashboard:
         self.screen.blit(pygame.transform.scale(image, (GAME_W, GAME_H)), (0, 0))
         self._panel(view)
         pygame.display.flip()
-        self.clock.tick(fps)
+        if not self.audio.pace():
+            self.clock.tick(fps)
 
     def _panel(self, v: dict[str, Any]) -> None:
         x0, w = GAME_W + 20, PANEL_W - 40
