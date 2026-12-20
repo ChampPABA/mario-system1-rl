@@ -60,6 +60,36 @@ def checkpoint(model: PPO, out: Path) -> Path:
     return path
 
 
+def summary(episodes: Any) -> dict:
+    """Rates and means over the finished episodes (info dicts incl. Monitor's `episode`)."""
+    n = len(episodes)
+    if n == 0:
+        return {"episodes": 0}
+    rate = lambda key: sum(bool(e.get(key)) for e in episodes) / n  # noqa: E731
+    xs = [e["x"] for e in episodes]
+    frames = [e["frames"] for e in episodes if e.get("cleared")]
+    return {
+        "episodes": n,
+        "cleared": rate("cleared"),
+        "died": rate("died"),
+        "stalled": rate("stalled"),
+        "x_mean": float(np.mean(xs)),
+        "x_max": max(xs),
+        "reward_mean": float(np.mean([e["episode"]["r"] for e in episodes])),
+        "flag_frames": float(np.mean(frames)) if frames else None,
+    }
+
+
+def format_line(step: int, total_episodes: int, s: dict, minutes: float, sps: float) -> str:
+    flag = "-" if s["flag_frames"] is None else f"{s['flag_frames']:.1f}"
+    return (
+        f"[step {step:>9,}] eps {total_episodes:>5} | "
+        f"clear {s['cleared']:.1%}  death {s['died']:.1%}  stall {s['stalled']:.1%} | "
+        f"x mean {s['x_mean']:.1f}  max {s['x_max']:.0f} | rew mean {s['reward_mean']:.1f} | "
+        f"flag frames {flag} | {minutes:.1f} min  {sps:,.0f} sps"
+    )
+
+
 class Progress(BaseCallback):
     """Checkpoints, rolling episode stats and periodic eval with best.zip."""
 
@@ -69,6 +99,7 @@ class Progress(BaseCallback):
         self.out, self.save_every, self.eval_every = out, save_every, eval_every
         self.next_save, self.next_eval = save_every, eval_every
         self.episodes: deque[dict] = deque(maxlen=100)
+        self.total_episodes = 0
         self.best: tuple[float, float] | None = None
         self.start = time.monotonic()
 
@@ -76,13 +107,15 @@ class Progress(BaseCallback):
         for done, info in zip(self.locals["dones"], self.locals["infos"], strict=True):
             if done:
                 self.episodes.append(info)
+                self.total_episodes += 1
         if any(self.locals["dones"]):
+            s = summary(self.episodes)
             for key in ("cleared", "died", "stalled"):
-                rate = np.mean([bool(e.get(key)) for e in self.episodes])
-                self.logger.record(f"episodes/{key}_rate", rate)
-            frames = [e["frames"] for e in self.episodes if e.get("cleared")]
-            if frames:
-                self.logger.record("episodes/cleared_frames", np.mean(frames))
+                self.logger.record(f"episodes/{key}_rate", s[key])
+            self.logger.record("episodes/x_mean", s["x_mean"])
+            self.logger.record("episodes/reward_mean", s["reward_mean"])
+            if s["flag_frames"] is not None:
+                self.logger.record("episodes/cleared_frames", s["flag_frames"])
         if self.num_timesteps >= self.next_save:
             self.next_save += self.save_every
             checkpoint(self.model, self.out)
@@ -90,6 +123,19 @@ class Progress(BaseCallback):
             self.next_eval += self.eval_every
             self.evaluate()
         return True
+
+    def _on_rollout_end(self) -> None:
+        if not self.episodes:
+            return
+        elapsed = max(time.monotonic() - self.start, 1e-9)
+        line = format_line(
+            self.num_timesteps,
+            self.total_episodes,
+            summary(self.episodes),
+            elapsed / 60,
+            self.num_timesteps / elapsed,
+        )
+        print(line, flush=True)
 
     def evaluate(self) -> None:
         from mario_rl.evaluate import evaluate  # lazy: written by another module owner
@@ -106,9 +152,10 @@ class Progress(BaseCallback):
         if best:
             self.best = score
             self.model.save(self.out / "best.zip")
+        shown = "-" if median is None else f"{median:.0f}"
         print(
-            f"eval {self.num_timesteps}  clear {clear:.2f}  median frames {median}  "
-            f"{minutes:.1f} min{'  best' if best else ''}",
+            f"eval {self.num_timesteps:,}  clear {clear:.1%}  death {result['death_rate']:.1%}  "
+            f"stall {result['stall_rate']:.1%}  median flag {shown} f{'  best' if best else ''}",
             flush=True,
         )
 
