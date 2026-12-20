@@ -81,7 +81,7 @@ def test_mirror_follows_every_frame(mirrored, model):
 def test_area_change(mirrored, model_1_2):
     """1-2 exit pipe: nes-py skips frames the mirror never sees; the mirror must catch up."""
     audio, env, frames = mirrored
-    obs, _ = env.reset(seed=2)  # a seed that clears 1-2 with checkpoints/1-2/best.zip
+    obs, _ = env.reset(seed=2)  # clears 1-2 with checkpoints/1-2/best.zip (2400k)
     run(env, model_1_2, obs, 2000)
     assert env.info["flag_get"]
     assert area_of(audio.ram()) == area_of(env.ram)
