@@ -11,8 +11,20 @@ import numpy as np
 import pygame
 import pytest
 
+from mario_rl import play
 from mario_rl.env import MarioEnv
-from mario_rl.play import Dashboard, PpoPlayer, Sound, Switch, list_models, load_player
+from mario_rl.jev import Decision
+from mario_rl.play import (
+    Dashboard,
+    JevPlayer,
+    PpoPlayer,
+    Quit,
+    Sound,
+    Switch,
+    list_models,
+    load_player,
+    play_episode,
+)
 
 BEST, BC = "checkpoints/best.zip", "checkpoints/bc.zip"
 
@@ -29,6 +41,42 @@ def test_sampled():
         if done:
             obs, _ = env.reset(seed=step)
     assert off_argmax > 0  # argmax would never pick a non-top action
+
+
+class FakeJev:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+
+    def choose(self, state):
+        if self.fail:
+            raise ConnectionError("api down")
+        return Decision(action=1, probabilities=(0.5, 0.5, 0, 0, 0, 0, 0), usage={})
+
+
+def test_jev_sampled(monkeypatch):
+    monkeypatch.setattr(play, "JevPolicy", FakeJev)
+    env, player = MarioEnv(), JevPlayer()
+    obs, _ = env.reset(seed=0)
+    picks = {player.act(env, obs, step, lambda: None)[0] for step in range(0, 80, 2)}
+    player.close()
+    assert picks == {0, 1}  # Jev's own pick is 1; sampling also plays 0
+
+
+def test_jev_api_error(monkeypatch):
+    monkeypatch.setattr(play, "JevPolicy", lambda: FakeJev(fail=True))
+    dash, env, player = Dashboard([BEST, "jev"], "jev"), MarioEnv(), JevPlayer()
+    shown = []
+
+    def show(frame, view, fps=60):
+        shown.append(view["status"][0])
+        if view["status"][0].startswith("Policy error"):
+            raise Quit  # the window stayed up on the error screen
+
+    dash.show = show
+    with pytest.raises(Quit):
+        play_episode(dash, env, player, seed=0, max_steps=None)
+    player.close()
+    assert "api down" in dash.error
 
 
 def test_smoke(tmp_path):
