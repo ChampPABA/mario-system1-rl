@@ -72,6 +72,12 @@ class PpoPlayer:
         pass
 
 
+def sample(probs: np.ndarray) -> int:
+    """Draw an action from `probs` (never argmax); uniform if they are all zero."""
+    total = probs.sum()
+    return int(np.random.choice(len(probs), p=probs / total if total > 0 else None))
+
+
 class JevPlayer:
     def __init__(self) -> None:
         self.jev = JevPolicy()  # raises without TYPESAFE_API_KEY
@@ -87,9 +93,9 @@ class JevPlayer:
             future = self.pool.submit(self._decide, env.state, env.snapshot())
             while not future.done():
                 idle()  # keep the window alive on the held frame
-            self.decision = future.result()
-        d = self.decision
-        return d.action, np.array(d.probabilities)
+            probs = np.array(future.result().probabilities)
+            self.decision = sample(probs), probs  # held for STEPS_PER_DECISION steps
+        return self.decision
 
     def close(self) -> None:
         self.pool.shutdown(wait=False, cancel_futures=True)
@@ -119,7 +125,7 @@ class Sound:
         self.muted, self.sounds = False, {}
         try:
             pygame.mixer.init(SAMPLE_RATE, -16, 2, 512)
-        except pygame.error:
+        except Exception:  # pygame.error, or a mono device rejecting stereo arrays
             return  # no audio device: play stays silent
         for name, (freqs, seconds) in SFX.items():
             mono = _tone(freqs, seconds)
@@ -290,9 +296,10 @@ class Dashboard:
 
         self._label("model  (click, or Up/Down + Enter)", x0, y)
         y += 20
-        top = min(max(0, self.cursor - LIST_ROWS // 2), max(0, len(self.models) - LIST_ROWS))
+        shown = LIST_ROWS - bool(self.error)  # the error line takes the last row's place
+        top = min(max(0, self.cursor - shown // 2), max(0, len(self.models) - shown))
         self.rows = []
-        for index in range(top, min(top + LIST_ROWS, len(self.models))):
+        for index in range(top, min(top + shown, len(self.models))):
             rect = pygame.Rect(x0, y, w, 19)
             if index == self.cursor:
                 pygame.draw.rect(self.screen, SURFACE, rect, border_radius=3)
@@ -362,7 +369,14 @@ def play_episode(
         if max_steps is not None and steps >= max_steps:
             raise Quit
         started = time.perf_counter()
-        action, probs = player.act(env, obs, steps, idle)
+        try:
+            action, probs = player.act(env, obs, steps, idle)
+        except Restart, Quit, Switch:
+            raise
+        except Exception as e:  # Jev API or network failure: keep the window up
+            dash.error = f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"
+            info = {"cleared": False, "died": False, "frames": env.frames, "error": True}
+            break
         latency = (time.perf_counter() - started) * 1000
         was_grounded = env.ram[PLAYER_STATE] == 0
         obs, r, done, truncated, info = env.step(action)
@@ -379,8 +393,13 @@ def play_episode(
         }  # fmt: skip
         for frame in env.screens:
             dash.show(frame, view)
+    if info.get("error"):
+        view["status"] = ("Policy error  (R: retry, or pick a model)", BAD)
+        while True:
+            dash.show(env.screens[-1], view, 30)
     result = "CLEAR" if info["cleared"] else "DEATH" if info["died"] else "STALL"
-    dash.sound.play("clear" if result == "CLEAR" else "death")
+    if result != "STALL":
+        dash.sound.play(result.lower())
     dash.history.append((result, info["frames"]))
     color = GOOD if result == "CLEAR" else BAD
     view["status"] = (f"{result} in {info['frames']} frames  (R: next seed)", color)
