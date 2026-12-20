@@ -52,8 +52,12 @@ class RomAudio:
 
             data.Integrations.add_custom_path(str(integration()))
             retro = stable_retro.make(
-                GAME, inttype=data.Integrations.ALL, use_restricted_actions=stable_retro.Actions.ALL
+                GAME,
+                inttype=data.Integrations.ALL,
+                use_restricted_actions=stable_retro.Actions.ALL,
+                render_mode=None,  # sound only: no second window
             )
+            retro.reset()  # step() works even before the first attached reset
         except Exception:  # stable-retro missing or the ROM will not load: play stays silent
             return
         try:
@@ -65,7 +69,6 @@ class RomAudio:
         except Exception:  # no audio device
             retro.close()
             return
-        retro.reset()  # step() works even before the first attached reset
         self.retro = retro
         self.buttons = [self._press(names, retro.buttons) for names in SIMPLE_MOVEMENT]
 
