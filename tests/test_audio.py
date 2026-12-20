@@ -84,7 +84,10 @@ def test_restart_resyncs(mirrored, model):
 def test_mute(mirrored, model):
     audio, env, frames = mirrored
     obs, _ = env.reset(seed=1)
+    run(env, model, obs, 5)
+    audio.pump()
     audio.toggle()
+    assert not audio.channel.get_busy()  # silent at once, not after the queue drains
     obs = run(env, model, obs, 40)
     assert audio.label == "Unmute" and not audio.due and audio.frames > 100
     audio.pump()
