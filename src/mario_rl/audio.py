@@ -26,6 +26,10 @@ SYNC_RAM = [a for a in range(0x800) if not 0x100 <= a < 0x200]  # all RAM except
 AREA = (0x760, 0x74E, 0x750)  # area number, area type, area pointer: change together at pipes
 
 
+def player_x(ram: Any) -> int:
+    return int(ram[0x6D]) * 256 + int(ram[0x86])
+
+
 def rom_path() -> Path:
     import gym_super_mario_bros
 
@@ -140,11 +144,13 @@ class RomAudio:
             self.retro.data.memory.assign(address, "|u1", int(ram[address]))
 
     def check_area(self, ram: np.ndarray) -> None:
-        """Copy nes-py's RAM again once the mirror has been in another area for 3 frames."""
+        """Copy nes-py's RAM again once the mirror is in another area or >8 px off for 3 frames."""
         if not self.available:
             return
         mirror = self.ram()
-        self.apart = self.apart + 1 if any(mirror[a] != ram[a] for a in AREA) else 0
+        # x too: after the 1-2 exit pipe the mirror can stall at a wall nes-py walks past
+        off = any(mirror[a] != ram[a] for a in AREA) or abs(player_x(mirror) - player_x(ram)) > 8
+        self.apart = self.apart + 1 if off else 0
         if self.apart > 2:
             self.copy(ram)
             self.apart, self.resyncs = 0, self.resyncs + 1
