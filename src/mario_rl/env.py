@@ -1,5 +1,6 @@
 """Wait-mode 1-1 env: one step = one 4-frame decision; the game waits for every decision."""
 
+import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -13,6 +14,7 @@ from nes_py.wrappers import JoypadSpace
 from mario_rl.parser import parse, to_vector
 from mario_rl.reward import reward
 
+STAGES = tuple(f"{w}-{s}" for w in range(1, 9) for s in range(1, 5))
 ACTIONS: tuple[str, ...] = tuple("+".join(buttons) for buttons in SIMPLE_MOVEMENT)
 FRAMES_PER_STEP = 4
 STALL_FRAMES = 600  # no new best x for this long ends the episode as failed
@@ -20,6 +22,13 @@ MAX_START_NOOP = 30
 STAGE_BYTE = 0x075C
 PLAYER_STATE = 0x1D  # 0 = on the ground
 WITHOUT_A = {2: 1, 4: 3, 5: 0}  # NES needs A released between jumps
+
+
+def check_stage(stage: str) -> str:
+    """CLI trust boundary: the stage, or a one-line error and exit 1."""
+    if stage not in STAGES:
+        sys.exit(f"error: unknown stage {stage!r}, use 1-1 .. 8-4")
+    return stage
 
 
 def make_env(stage: str = "1-1") -> JoypadSpace:

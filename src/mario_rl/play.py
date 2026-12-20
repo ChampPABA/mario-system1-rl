@@ -1,4 +1,4 @@
-"""Dashboard: watch a PPO zip or Jev play 1-1, one decision at a time, always sampled."""
+"""Dashboard: watch a PPO zip or Jev play a stage (1-1 by default), one decision at a time, always sampled."""
 
 import argparse
 import re
@@ -14,7 +14,7 @@ import numpy as np
 import pygame
 
 from mario_rl.audio import RomAudio
-from mario_rl.env import ACTIONS, FRAMES_PER_STEP, MarioEnv
+from mario_rl.env import ACTIONS, FRAMES_PER_STEP, MarioEnv, check_stage
 from mario_rl.evaluate import load_model
 from mario_rl.jev import JevPolicy
 from mario_rl.lookahead import Lookahead
@@ -66,8 +66,8 @@ def label(name: str) -> str:
     return str(path.with_suffix(""))
 
 
-def load_player(name: str) -> Any:
-    return JevPlayer() if name == "jev" else PpoPlayer(load_model(Path(name)))
+def load_player(name: str, stage: str = "1-1") -> Any:
+    return JevPlayer(stage) if name == "jev" else PpoPlayer(load_model(Path(name)))
 
 
 class PpoPlayer:
@@ -91,9 +91,9 @@ def sample(probs: np.ndarray) -> int:
 
 
 class JevPlayer:
-    def __init__(self) -> None:
+    def __init__(self, stage: str = "1-1") -> None:
         self.jev = JevPolicy()  # raises without TYPESAFE_API_KEY
-        self.lookahead = Lookahead()
+        self.lookahead = Lookahead(stage)
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.decision: Any = None
 
@@ -115,7 +115,7 @@ class JevPlayer:
 
 
 class Dashboard:
-    def __init__(self, models: list[str], current: str) -> None:
+    def __init__(self, models: list[str], current: str, stage: str = "1-1") -> None:
         pygame.init()
         pygame.display.set_caption("mario_rl  (R restart, M mute, Up/Down + Enter model, Q quit)")
         self.screen = pygame.display.set_mode((GAME_W + PANEL_W, GAME_H))
@@ -130,7 +130,7 @@ class Dashboard:
             pygame.font.match_font("dejavusansmono,liberationmono,monospace", bold=True), 14
         )
         self.audio = RomAudio(FPS)
-        self.models, self.current = models, current
+        self.models, self.current, self.stage = models, current, stage
         self.cursor = models.index(current) if current in models else 0
         self.error = ""
         self.history: deque[tuple[str, int]] = deque(maxlen=10)
@@ -146,7 +146,7 @@ class Dashboard:
         self._text(f"Loading {label(name)}...", self.big, WARN, GAME_W + 20, 14)
         pygame.display.flip()
         try:
-            player = load_player(name)
+            player = load_player(name, self.stage)
         except Exception as e:  # trust boundary: bad zip, wrong shape, no API key
             self.error = f"{label(name)}: {str(e).splitlines()[0] if str(e) else type(e)}"
             return
@@ -404,18 +404,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--policy", default="checkpoints/best.zip", help="PPO .zip path, or 'jev'")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--stage", default="1-1", metavar="W-S", help="1-1 .. 8-4")
     parser.add_argument("--max-steps", type=int, help=argparse.SUPPRESS)  # smoke tests
     parser.add_argument("--screenshot", type=Path, help=argparse.SUPPRESS)  # smoke tests
     args = parser.parse_args()
+    check_stage(args.stage)
     try:
-        player = load_player(args.policy)
+        player = load_player(args.policy, args.stage)
     except Exception as e:  # trust boundary: bad path, bad zip, wrong shape, no API key
         print(f"error: {e}".splitlines()[0], file=sys.stderr)
         sys.exit(1)
     models = list_models()
     if args.policy not in models:
         models.insert(0, args.policy)
-    dash, env, seed = Dashboard(models, args.policy), MarioEnv(), args.seed
+    dash, env, seed = Dashboard(models, args.policy, args.stage), MarioEnv(args.stage), args.seed
     dash.audio.attach(env)
     try:
         while True:
