@@ -152,10 +152,10 @@ class Progress(BaseCallback):
         if best:
             self.best = score
             self.model.save(self.out / "best.zip")
-        shown = "-" if median is None else f"{median:.0f}"
+        shown = "-" if median is None else f"{median:.0f} f"
         print(
             f"eval {self.num_timesteps:,}  clear {clear:.1%}  death {result['death_rate']:.1%}  "
-            f"stall {result['stall_rate']:.1%}  median flag {shown} f{'  best' if best else ''}",
+            f"stall {result['stall_rate']:.1%}  median flag {shown}{'  best' if best else ''}",
             flush=True,
         )
 
