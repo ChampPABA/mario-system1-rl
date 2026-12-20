@@ -2,6 +2,7 @@
 
 import argparse
 import contextlib
+import json
 import sys
 import time
 from collections import deque
@@ -54,6 +55,20 @@ def load_actor(model: PPO, path: Path) -> None:
             raise ValueError(f"{path} does not fit this model ({name}): {e}".splitlines()[0]) from e
 
 
+def saved_steps(path: Path) -> int:
+    data, _, _ = load_from_zip_file(path, device="cpu")
+    return data["num_timesteps"]
+
+
+def resume(path: Path, env: Any, **kwargs: Any) -> PPO:
+    """The whole saved model (actor, critic, optimizer, step count) on a new env of any size."""
+    model = PPO.load(path, env=env, device="cpu", **kwargs)  # sb3 updates n_envs and the buffer
+    size = MarioEnv().observation_space.shape
+    if model.observation_space.shape != size:
+        raise ValueError(f"model observation shape {model.observation_space.shape} != env {size}")
+    return model
+
+
 def checkpoint(model: PPO, out: Path) -> Path:
     path = out / f"ppo-{model.num_timesteps // 1000}k.zip"
     model.save(path)
@@ -90,18 +105,41 @@ def format_line(step: int, total_episodes: int, s: dict, minutes: float, sps: fl
     )
 
 
+def score_of(clear: float, median: float | None) -> tuple[float, float]:
+    return (clear, -(median if median is not None else float("inf")))
+
+
 class Progress(BaseCallback):
     """Checkpoints, rolling episode stats and periodic eval with best.zip."""
 
-    def __init__(self, out: Path, save_every: int, eval_every: int, stage: str = "1-1") -> None:
+    def __init__(
+        self, out: Path, save_every: int, eval_every: int, stage: str = "1-1", start: int = 0
+    ) -> None:
         super().__init__()
         self.stage = stage
         self.out, self.save_every, self.eval_every = out, save_every, eval_every
-        self.next_save, self.next_eval = save_every, eval_every
+        # first save/eval after the resumed step count, on the same grid as a fresh run
+        self.next_save = (start // save_every + 1) * save_every
+        self.next_eval = (start // eval_every + 1) * eval_every
         self.episodes: deque[dict] = deque(maxlen=100)
         self.total_episodes = 0
         self.best: tuple[float, float] | None = None
         self.start = time.monotonic()
+        if start:
+            self.best = self.saved_best()
+
+    def saved_best(self) -> tuple[float, float] | None:
+        """Score of the best.zip already in out, so a resumed run only replaces it with better."""
+        zip_path, json_path = self.out / "best.zip", self.out / "best.json"
+        if json_path.is_file():
+            saved = json.loads(json_path.read_text())
+            return score_of(saved["clear"], saved["median_frames"])
+        if zip_path.is_file():
+            from mario_rl.evaluate import evaluate, load_model
+
+            result = evaluate(load_model(zip_path), 20, 1000, stage=self.stage)
+            return score_of(result["clear_rate"], result["median_frames_to_flag"])
+        return None
 
     def _on_step(self) -> bool:
         for done, info in zip(self.locals["dones"], self.locals["infos"], strict=True):
@@ -147,11 +185,14 @@ class Progress(BaseCallback):
         if median is not None:
             self.logger.record("eval/median_frames_to_flag", median)
         self.logger.record("eval/minutes", minutes)
-        score = (clear, -(median if median is not None else float("inf")))
+        score = score_of(clear, median)
         best = self.best is None or score > self.best
         if best:
             self.best = score
             self.model.save(self.out / "best.zip")
+            (self.out / "best.json").write_text(
+                json.dumps({"clear": clear, "median_frames": median})
+            )
         shown = "-" if median is None else f"{median:.0f} f"
         print(
             f"eval {self.num_timesteps:,}  clear {clear:.1%}  death {result['death_rate']:.1%}  "
@@ -163,6 +204,7 @@ class Progress(BaseCallback):
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start", type=Path)
+    parser.add_argument("--resume", type=Path, help="continue this zip up to --steps in total")
     parser.add_argument("--steps", type=int, required=True)
     parser.add_argument("--envs", type=int, default=16)
     parser.add_argument("--save-every", type=int, default=100_000)
@@ -174,6 +216,13 @@ def main() -> None:
     check_stage(args.stage)
     if args.start and not args.start.is_file():
         sys.exit(f"error: start checkpoint not found: {args.start}")
+    if args.resume and args.start:
+        sys.exit("error: --resume and --start cannot be combined")
+    if args.resume and not args.resume.is_file():
+        sys.exit(f"error: resume checkpoint not found: {args.resume}")
+    done = saved_steps(args.resume) if args.resume else 0
+    if args.resume and args.steps <= done:
+        sys.exit(f"error: --steps {args.steps} must be above the saved {done}")
     args.out.mkdir(parents=True, exist_ok=True)
     env = make_vec_env(
         MarioEnv,
@@ -182,16 +231,23 @@ def main() -> None:
         vec_env_cls=SubprocVecEnv,
         env_kwargs={"stage": args.stage},
     )
-    model = build_model(env, tensorboard_log=str(args.logdir))
+    if args.resume:
+        try:
+            model = resume(args.resume, env, tensorboard_log=str(args.logdir))
+        except ValueError as e:
+            env.close()
+            sys.exit(f"error: {e}")
+    else:
+        model = build_model(env, tensorboard_log=str(args.logdir))
     if args.start:
         try:
             load_actor(model, args.start)
         except ValueError as e:
             env.close()
             sys.exit(f"error: {e}")
-    callback = Progress(args.out, args.save_every, args.eval_every, args.stage)
+    callback = Progress(args.out, args.save_every, args.eval_every, args.stage, done)
     try:
-        model.learn(args.steps, callback=callback)
+        model.learn(args.steps - done, callback=callback, reset_num_timesteps=not args.resume)
     except KeyboardInterrupt:
         print(f"interrupted, saved {checkpoint(model, args.out)}", flush=True)
     finally:
