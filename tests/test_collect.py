@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from mario_rl.collect import play_episode
+from mario_rl.collect import default_out, play_episode
 from mario_rl.env import ACTIONS, MarioEnv
 from mario_rl.jev import Decision, JevPolicy
 from mario_rl.lookahead import Lookahead
@@ -23,6 +23,32 @@ class FakeClient:
 def test_unknown_action():
     with pytest.raises(ValueError, match="'down'"):
         JevPolicy(client=FakeClient("down")).choose({})
+
+
+def test_stage_instructions():
+    seen = {}
+
+    class Spy(FakeClient):
+        def system_one(self, **kw):
+            seen["instructions"] = kw["questions"]["next_action"].instructions
+            return super().system_one(**kw)
+
+    JevPolicy(client=Spy("right"), stage="1-2").choose({})
+    assert "World 1-2" in seen["instructions"] and "1-1" not in seen["instructions"]
+
+
+@pytest.mark.parametrize(("stage", "out"), [("1-1", "artifacts/jev"), ("1-2", "artifacts/jev-1-2")])
+def test_default_out(stage, out):
+    assert str(default_out(stage)) == out
+
+
+def test_stage():
+    env, log = MarioEnv("1-2"), io.StringIO()
+    end = play_episode(env, NeverJumps(), Lookahead("1-2"), seed=0, log=log)
+    steps = [json.loads(line) for line in log.getvalue().splitlines()][:-1]
+    assert env.ram[0x075C] == 1
+    assert len(steps) == end["steps"]
+    assert {len(line["vector"]) for line in steps} == {MarioEnv().observation_space.shape[0]}
 
 
 class NeverJumps:

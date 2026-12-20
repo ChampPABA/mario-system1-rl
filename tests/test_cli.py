@@ -80,6 +80,7 @@ def test_wrong_shape_model(tmp_path):
         ("mario_rl.train", ["--steps", "1"]),
         ("mario_rl.evaluate", ["--model", "checkpoints/best.zip"]),
         ("mario_rl.play", []),
+        ("mario_rl.collect", []),
     ],
 )
 def test_bad_stage(module, args, stage):
