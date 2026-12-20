@@ -9,6 +9,7 @@ import hashlib
 import shutil
 import time
 from collections import deque
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -35,11 +36,13 @@ def integration(root: Path = CACHE) -> Path:
 
     rom = rom_path().read_bytes()
     game = root / GAME
-    if not (game / "rom.nes").exists() or (game / "rom.nes").read_bytes() != rom:
+    stamp = f"{hashlib.sha1(rom).hexdigest()} {version('stable-retro')}"
+    if not (game / "built").exists() or (game / "built").read_text() != stamp:
         shutil.copytree(Path(stable_retro.data.__file__).parent / "stable" / GAME, game,
                         dirs_exist_ok=True)  # fmt: skip
         (game / "rom.nes").write_bytes(rom)
         (game / "rom.sha").write_text(hashlib.sha1(rom).hexdigest())
+        (game / "built").write_text(stamp)  # rebuilt when the ROM or stable-retro changes
     return root
 
 
@@ -100,7 +103,10 @@ class RomAudio:
         return "no audio" if not self.available else "Unmute" if self.muted else "Mute"
 
     def attach(self, env: Any) -> None:
-        """Mirror `env`'s emulator: every reset copies its RAM, every frame its button byte."""
+        """Mirror `env`'s emulator: every reset copies its RAM, every frame its button byte.
+
+        Frames nes-py runs on its own (pipe and area skips in smb_env._did_step) bypass this;
+        none happen in 1-1 with SIMPLE_MOVEMENT (no Down). Add Down and the mirror would drift."""
         inner_reset, inner_step = env._env.reset, env._env.step
 
         def reset(*args: Any, **kwargs: Any) -> Any:
