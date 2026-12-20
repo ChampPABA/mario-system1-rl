@@ -14,6 +14,7 @@ dependencies = [
     "numpy>=2.5.5",
     "pygame-ce>=2.5.8",
     "stable-baselines3>=2.9",
+    "stable-retro>=1.0.2",
     "tensorboard>=2.22.0",
     "torch>=2.15",
     "typesafe-sdk>=0.7.6",
@@ -45,3 +46,8 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv]
+# nes-py pins pyglet<=1.5.21 only for its own render window, which mario_rl never opens
+# (play draws with pygame); stable-retro needs pyglet 2.
+override-dependencies = ["pyglet>=2.1.2,<3"]

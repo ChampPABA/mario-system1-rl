@@ -1,10 +1,13 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "sys_platform != 'darwin'",
     "sys_platform == 'darwin'",
 ]
+
+[manifest]
+overrides = [{ name = "pyglet", specifier = ">=2.1.2,<3" }]
 
 [[package]]
 name = "absl-py"
@@ -229,6 +232,7 @@ dependencies = [
     { name = "numpy" },
     { name = "pygame-ce" },
     { name = "stable-baselines3" },
+    { name = "stable-retro" },
     { name = "tensorboard" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
@@ -249,6 +253,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "pygame-ce", specifier = ">=2.5.8" },
     { name = "stable-baselines3", specifier = ">=2.9" },
+    { name = "stable-retro", specifier = ">=1.0.2" },
     { name = "tensorboard", specifier = ">=2.22.0" },
     { name = "torch", specifier = ">=2.15", index = "https://download.pytorch.org/whl/cpu" },
     { name = "typesafe-sdk", specifier = ">=0.7.6" },
@@ -629,11 +634,11 @@ wheels = [
 
 [[package]]
 name = "pyglet"
-version = "1.5.21"
+version = "2.1.19"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/5c/19/a92f13894876d24d98077686e44e77b7eb60e903e6c394ad1d9c43b5ddb1/pyglet-1.5.21.zip", hash = "sha256:5aaaddb06dc4b6f9ba08254d8d806a2bd2406925a9caf3a51fdffbd5d09728e2", size = 6971519, upload-time = "2021-09-16T13:44:04.375Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/31/2a/683a5e2421287c7eaa8dd06866b19f56f372271bf820dcd342936c59b166/pyglet-2.1.19.tar.gz", hash = "sha256:77fae024df940c60917ba604bab9b7e26306d66734186634b698c708cdd9f4be", size = 3915885, upload-time = "2026-10-11T23:34:01.248Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0b/b7/7736d7638d91b354700dc9bae447728c514c4bc6ecb4c0f7e0cd9a390f20/pyglet-1.5.21-py3-none-any.whl", hash = "sha256:11f11ddda4ee456284f2ddd1fe5c62fe29ba8c42074d3d9ae52d094abc2e1b7c", size = 1123555, upload-time = "2021-09-16T13:43:59.526Z" },
+    { url = "https://files.pythonhosted.org/packages/75/f7/e5c199eb9c5cb3aae817f9102ba6c64f0c82fd4eb69a5d13dc0b1bc98ec0/pyglet-2.1.19-py3-none-any.whl", hash = "sha256:5ba6e8cb0b5ac56a284e43ab411e2bbd504191c32a765abdbd6a6c4b7f1ca317", size = 1039437, upload-time = "2026-10-11T23:33:58.548Z" },
 ]
 
 [[package]]
@@ -712,6 +717,22 @@ wheels = [
 ]
 
 [[package]]
+name = "stable-retro"
+version = "1.0.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "farama-notifications" },
+    { name = "gymnasium" },
+    { name = "pyglet" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f3/1f/77cdce888ee6d62ef36e104c5350143887695abbc02399059b2a151b6e8e/stable_retro-1.0.2.tar.gz", hash = "sha256:9470a591173bd726e488935cf84e14671e66be8e8042f8b36a898290bdf5c467", size = 169904680, upload-time = "2026-11-29T11:29:31.016Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/98/2e/c39ab887ac7882f143814b69e648ed211db5b5a6c19d49de07a0fd122e2f/stable_retro-1.0.2-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:e145c5d0730a47c8c0e28d7d97316619cea0a5523fbc0fb820a15e154a581db5", size = 105605664, upload-time = "2026-11-29T11:29:15.222Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/06/8143197feeb4fdaed2439a3eb8aadb15bdd4a9d3842ddb561091530fdf8d/stable_retro-1.0.2-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a030589817ba1fc8f3f616a9f8689f8f2dc22f539203f563ef2e469c10319a65", size = 116810386, upload-time = "2026-11-29T11:29:20.046Z" },
+    { url = "https://files.pythonhosted.org/packages/05/0c/00e187cbeaca529d445ef676c34f32a98c83d89538eb90b2ff6edd96d67e/stable_retro-1.0.2-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7eb5fc78d76d6113681b694558f869e7ac63e6cc8e5a2b80418da568f31725ac", size = 140195574, upload-time = "2026-11-29T11:29:25.138Z" },
+]
+
+[[package]]
 name = "sympy"
 version = "1.14.0"
 source = { registry = "https://pypi.org/simple" }
@@ -770,13 +791,13 @@ resolution-markers = [
     "sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "filelock", marker = "sys_platform == 'darwin'" },
-    { name = "fsspec", marker = "sys_platform == 'darwin'" },
-    { name = "jinja2", marker = "sys_platform == 'darwin'" },
-    { name = "networkx", marker = "sys_platform == 'darwin'" },
-    { name = "setuptools", marker = "sys_platform == 'darwin'" },
-    { name = "sympy", marker = "sys_platform == 'darwin'" },
-    { name = "typing-extensions", marker = "sys_platform == 'darwin'" },
+    { name = "filelock" },
+    { name = "fsspec" },
+    { name = "jinja2" },
+    { name = "networkx" },
+    { name = "setuptools" },
+    { name = "sympy" },
+    { name = "typing-extensions" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0-cp314-cp314-macosx_14_0_arm64.whl", hash = "sha256:0d2b2d9674fa0b9b3f50e83231aa6545a0b19e437a52f0af939a224faaa45515", upload-time = "2026-10-28T13:17:13Z" },
@@ -793,13 +814,13 @@ resolution-markers = [
     "sys_platform != 'darwin'",
 ]
 dependencies = [
-    { name = "filelock", marker = "sys_platform != 'darwin'" },
-    { name = "fsspec", marker = "sys_platform != 'darwin'" },
-    { name = "jinja2", marker = "sys_platform != 'darwin'" },
-    { name = "networkx", marker = "sys_platform != 'darwin'" },
-    { name = "setuptools", marker = "sys_platform != 'darwin'" },
-    { name = "sympy", marker = "sys_platform != 'darwin'" },
-    { name = "typing-extensions", marker = "sys_platform != 'darwin'" },
+    { name = "filelock" },
+    { name = "fsspec" },
+    { name = "jinja2" },
+    { name = "networkx" },
+    { name = "setuptools" },
+    { name = "sympy" },
+    { name = "typing-extensions" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp314-cp314-linux_s390x.whl", hash = "sha256:ef810702df4dd70fe1b8ebee9e7394c6491f779841571a71433829e44927eaa5", upload-time = "2026-10-28T13:19:19Z" },

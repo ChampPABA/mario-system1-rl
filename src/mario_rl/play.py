@@ -13,7 +13,8 @@ from typing import Any
 import numpy as np
 import pygame
 
-from mario_rl.env import ACTIONS, PLAYER_STATE, WITHOUT_A, MarioEnv
+from mario_rl.audio import RomAudio
+from mario_rl.env import ACTIONS, FRAMES_PER_STEP, MarioEnv
 from mario_rl.evaluate import load_model
 from mario_rl.jev import JevPolicy
 from mario_rl.lookahead import Lookahead
@@ -26,7 +27,6 @@ STEPS_PER_DECISION = 2  # Jev: same cadence as collect.py
 FLAG_X = 3160  # x_pos where Mario grabs the flagpole
 GRID_ROWS, GRID_COLS, GRID_MARIO_COL = 13, 11, 2  # the student's tile grid, see parser.to_vector
 LIST_ROWS = 6
-SAMPLE_RATE = 44_100
 
 BG, SURFACE, LINE = (15, 17, 21), (24, 27, 33), (50, 56, 66)
 TEXT, MUTED, ACCENT = (236, 239, 243), (141, 150, 163), (120, 170, 220)
@@ -114,64 +114,6 @@ class JevPlayer:
         self.lookahead.close()
 
 
-def _tone(freqs: list[float], seconds: float, volume: float = 0.18) -> np.ndarray:
-    """Square wave sweeping through `freqs`, with a short fade out."""
-    n = int(SAMPLE_RATE * seconds)
-    f = np.interp(np.linspace(0, len(freqs) - 1, n), np.arange(len(freqs)), freqs)
-    wave = np.sign(np.sin(2 * np.pi * np.cumsum(f) / SAMPLE_RATE))
-    wave *= np.linspace(1.0, 0.0, n) ** 0.5 * volume
-    return (wave * 32767).astype(np.int16)
-
-
-SFX = {  # original tones, no game music
-    "jump": ([300, 700], 0.14),
-    "stomp": ([500, 150], 0.10),
-    "coin": ([990, 990, 1320, 1320], 0.18),
-    "death": ([700, 500, 350, 200, 120], 0.70),
-    "clear": ([523, 523, 659, 659, 784, 784, 1047], 0.70),
-}
-
-
-class Sound:
-    def __init__(self) -> None:
-        self.muted, self.sounds = False, {}
-        try:
-            pygame.mixer.init(SAMPLE_RATE, -16, 2, 512)
-        except Exception:  # pygame.error, or a mono device rejecting stereo arrays
-            return  # no audio device: play stays silent
-        for name, (freqs, seconds) in SFX.items():
-            mono = _tone(freqs, seconds)
-            self.sounds[name] = pygame.sndarray.make_sound(np.column_stack([mono, mono]))
-
-    @property
-    def available(self) -> bool:
-        return bool(self.sounds)
-
-    @property
-    def label(self) -> str:
-        return "no audio" if not self.available else "Unmute" if self.muted else "Mute"
-
-    def toggle(self) -> None:
-        self.muted = not self.muted
-        if self.muted and self.available:
-            pygame.mixer.stop()
-
-    def play(self, name: str) -> Any:
-        """The channel playing `name`, or None when muted or without audio."""
-        if self.muted or not self.available:
-            return None
-        return self.sounds[name].play()
-
-    def events(self, before: dict, after: dict, jumped: bool) -> list[str]:
-        """Sound names for one step, from the raw gym info before and after it."""
-        out = ["jump"] if jumped else []
-        if after["coins"] > before["coins"]:
-            out.append("coin")
-        elif after["score"] > before["score"]:
-            out.append("stomp")
-        return out
-
-
 class Dashboard:
     def __init__(self, models: list[str], current: str) -> None:
         pygame.init()
@@ -187,7 +129,7 @@ class Dashboard:
         self.mono_bold = pygame.font.Font(
             pygame.font.match_font("dejavusansmono,liberationmono,monospace", bold=True), 14
         )
-        self.sound = Sound()
+        self.audio = RomAudio(FPS)
         self.models, self.current = models, current
         self.cursor = models.index(current) if current in models else 0
         self.error = ""
@@ -221,7 +163,7 @@ class Dashboard:
             if key == pygame.K_r:
                 raise Restart
             if key == pygame.K_m:
-                self.sound.toggle()
+                self.audio.toggle()
             if key in (pygame.K_UP, pygame.K_DOWN):
                 step = -1 if key == pygame.K_UP else 1
                 self.cursor = (self.cursor + step) % len(self.models)
@@ -231,7 +173,7 @@ class Dashboard:
             if self.buttons.get("restart", pygame.Rect(0, 0, 0, 0)).collidepoint(event.pos):
                 raise Restart
             if self.buttons.get("mute", pygame.Rect(0, 0, 0, 0)).collidepoint(event.pos):
-                self.sound.toggle()
+                self.audio.toggle()
             for rect, index in self.rows:
                 if rect.collidepoint(event.pos):
                     self.pick(index)
@@ -251,6 +193,7 @@ class Dashboard:
         """Draw one frame and the panel, pace to `fps`; input may raise Restart/Quit/Switch."""
         for event in pygame.event.get():
             self.handle(event)
+        self.audio.pump()
         image = pygame.surfarray.make_surface(frame.swapaxes(0, 1))
         self.screen.blit(pygame.transform.scale(image, (GAME_W, GAME_H)), (0, 0))
         self._panel(view)
@@ -343,7 +286,7 @@ class Dashboard:
             self._text(self.error[:60], self.small, BAD, x0, y - 4)
         y += 16
         self.buttons = {}
-        for i, (key, caption) in enumerate((("restart", "Restart  R"), ("mute", self.sound.label))):
+        for i, (key, caption) in enumerate((("restart", "Restart  R"), ("mute", self.audio.label))):
             rect = pygame.Rect(x0 + i * 130, y, 120, 32)
             pygame.draw.rect(self.screen, SURFACE, rect, border_radius=6)
             pygame.draw.rect(self.screen, LINE, rect, 1, border_radius=6)
@@ -382,7 +325,6 @@ def play_episode(
     dash: Dashboard, env: MarioEnv, player: Any, seed: int, max_steps: int | None
 ) -> None:
     obs, _ = env.reset(seed=seed)
-    raw = env.info  # gym info: coins and score drive the sound effects
     view: dict[str, Any] = {
         "status": ("Playing", ACCENT), "seed": seed, "x": env.state["player"]["x"], "frames": 0,
         "latency_ms": 0.0, "reward": 0.0, "total": 0.0, "probs": None, "action": -1,
@@ -406,14 +348,9 @@ def play_episode(
             info = {"cleared": False, "died": False, "frames": env.frames, "error": True}
             break
         latency = (time.perf_counter() - started) * 1000
-        was_grounded = env.ram[PLAYER_STATE] == 0
         obs, r, done, truncated, info = env.step(action)
         done = done or truncated
         steps += 1
-        jumped = was_grounded and action in WITHOUT_A and env.ram[PLAYER_STATE] != 0
-        for name in dash.sound.events(raw, env.info, jumped):
-            dash.sound.play(name)
-        raw = env.info
         view |= {
             "x": info["x"], "frames": info["frames"], "latency_ms": latency, "reward": r,
             "total": view["total"] + r, "probs": probs, "action": action, "obs": obs,
@@ -426,13 +363,39 @@ def play_episode(
         while True:
             dash.show(env.screens[-1], view, 30)
     result = "CLEAR" if info["cleared"] else "DEATH" if info["died"] else "STALL"
-    if result != "STALL":
-        dash.sound.play(result.lower())
     dash.history.append((result, info["frames"]))
-    color = GOOD if result == "CLEAR" else BAD
-    view["status"] = (f"{result} in {info['frames']} frames  (R: next seed)", color)
-    while True:  # R / Q / a model pick raise out of show()
-        dash.show(env.screens[-1], view, 30)
+    last = env.screens[-1]
+    view["status"] = (f"{result} in {info['frames']} frames  (R: next seed)", BAD)
+    if info["cleared"]:
+        last, after = finish_stage(dash, env, view)
+        loads = f"1-2 at {info['frames'] + after}" if after else "1-2 did not load"
+        view["status"] = (f"CLEAR {info['frames']} f, {loads}  (R: next seed)", GOOD)
+    while True:  # R / Q / M / a model pick raise out of show()
+        dash.show(last, view, 30)
+
+
+def finish_stage(dash: Dashboard, env: MarioEnv, view: dict) -> tuple[np.ndarray, int | None]:
+    """Play on after the flag (slide, castle, timer tally, fireworks) until 1-2 loads, with sound.
+
+    Frames go out in groups of FRAMES_PER_STEP, the rhythm of play itself, so the audio stream
+    gets the same chunk sizes. MarioEnv.step is not used: training and eval stop at the flag."""
+    view["status"] = ("Clear! finishing the stage", GOOD)
+    batch: list[np.ndarray] = []
+    shown = [env.screens[-1]]
+
+    def frame(screen: np.ndarray) -> None:
+        batch.append(screen.copy())
+        dash.audio.step(0)
+        if len(batch) == FRAMES_PER_STEP:
+            for s in batch:
+                dash.show(s, view)
+            shown[0] = batch[-1]
+            batch.clear()
+
+    after = env.frames_to_next_stage(on_frame=frame)
+    for s in batch:
+        dash.show(s, view)
+    return (batch[-1] if batch else shown[0]), after
 
 
 def main() -> None:
@@ -451,6 +414,7 @@ def main() -> None:
     if args.policy not in models:
         models.insert(0, args.policy)
     dash, env, seed = Dashboard(models, args.policy), MarioEnv(), args.seed
+    dash.audio.attach(env)
     try:
         while True:
             try:
@@ -465,6 +429,7 @@ def main() -> None:
             dash.save(args.screenshot)
     finally:
         player.close()
+        dash.audio.close()
         env.close()
         pygame.quit()
 

@@ -12,14 +12,15 @@ import pygame
 import pytest
 
 from mario_rl import play
-from mario_rl.env import MarioEnv
+from mario_rl.env import STAGE_BYTE, MarioEnv
+from mario_rl.evaluate import load_model
 from mario_rl.jev import Decision
 from mario_rl.play import (
     Dashboard,
     JevPlayer,
     PpoPlayer,
     Quit,
-    Sound,
+    Restart,
     Switch,
     list_models,
     load_player,
@@ -120,17 +121,51 @@ def test_no_zips(tmp_path):
     assert names[:3] == ["best.zip", "bc.zip", "jev"]  # pinned on top
 
 
-def test_mute():
-    sound = Sound()
-    assert sound.available and sound.play("jump") is not None
-    sound.toggle()
-    assert sound.label == "Unmute" and sound.play("jump") is None
+class Steady(PpoPlayer):
+    """best.zip without sampling, so the test run reaches the flag every time."""
+
+    def act(self, env, obs, steps, idle):
+        action, _ = self.model.predict(obs, deterministic=True)
+        return int(action), np.full(7, 1 / 7)
 
 
-def test_no_audio(monkeypatch):
-    pygame.mixer.quit()
-    monkeypatch.setenv("SDL_AUDIODRIVER", "no-such-driver")
-    sound = Sound()
-    assert not sound.available and sound.label == "no audio" and sound.play("death") is None
-    sound.toggle()  # must not raise
-    pygame.mixer.quit()
+def test_stage_end():
+    dash, env = Dashboard([BEST, "jev"], BEST), MarioEnv()
+    dash.audio.attach(env)
+    seen, stages = [], []  # (picture's stage, sound emulator's stage) after every frame
+    step = dash.audio.step
+
+    def mirror_step(press):
+        step(press)
+        stages.append((int(env._env.unwrapped.ram[STAGE_BYTE]), int(dash.audio.ram()[STAGE_BYTE])))
+
+    dash.audio.step = mirror_step
+
+    def show(frame, view, fps=60):
+        seen.append(view["status"][0])
+        if view["status"][0].startswith("CLEAR "):
+            raise Quit  # the episode ended on the final CLEAR screen
+
+    dash.show = show
+    with pytest.raises(Quit):
+        play_episode(dash, env, Steady(load_model(BEST)), seed=0, max_steps=None)
+    assert seen.count("Clear! finishing the stage") > 300  # slide, castle, tally shown
+    assert env._env.unwrapped.ram[STAGE_BYTE] == 1  # 1-2 has loaded
+    assert "1-2 at" in seen[-1]
+    picture, sound = ([pair[k] for pair in stages].index(1) for k in (0, 1))
+    assert abs(picture - sound) <= 1  # the sound emulator reaches 1-2 with the picture
+    dash.audio.close()
+
+
+def test_keys_during_stage_end():
+    dash, env = Dashboard([BEST, "jev"], BEST), MarioEnv()
+
+    def show(frame, view, fps=60):
+        if view["status"][0].startswith("Clear!"):
+            raise Restart  # R (or Q, M, a pick) is read on every ending frame
+
+    dash.show = show
+    with pytest.raises(Restart):
+        play_episode(dash, env, Steady(load_model(BEST)), seed=0, max_steps=None)
+    assert env._env.unwrapped.ram[STAGE_BYTE] == 0  # cut short, 1-2 never loaded
+    dash.audio.close()
