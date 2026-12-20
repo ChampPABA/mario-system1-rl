@@ -169,3 +169,21 @@ def test_keys_during_stage_end():
         play_episode(dash, env, Steady(load_model(BEST)), seed=0, max_steps=None)
     assert env._env.unwrapped.ram[STAGE_BYTE] == 0  # cut short, 1-2 never loaded
     dash.audio.close()
+
+
+def test_sound_queue_matches_the_screen():
+    dash, env = Dashboard([BEST, "jev"], BEST), MarioEnv()
+    dash.audio.attach(env)
+    backlog = []
+
+    def show(frame, view, fps=60):
+        backlog.append(len(dash.audio.due))
+        dash.audio.pump()
+        if len(backlog) > 200:
+            raise Quit
+
+    dash.show = show
+    with pytest.raises(Quit):
+        play_episode(dash, env, Steady(load_model(BEST)), seed=3, max_steps=None)  # 25 NOOPs
+    assert env.noop > 0 and max(backlog) <= 4  # never more sound waiting than frames to draw
+    dash.audio.close()
