@@ -1,4 +1,4 @@
-"""Dashboard: watch a PPO zip or Jev play a stage (1-1 by default), one decision at a time, always sampled."""
+"""Dashboard: watch a PPO zip or Jev play a stage, one decision at a time, always sampled."""
 
 import argparse
 import re
@@ -206,7 +206,7 @@ class Dashboard:
         pygame.draw.rect(self.screen, BG, (GAME_W, 0, PANEL_W, GAME_H))
         status, color = v["status"]
         self._text(status, self.big, color, x0, 14)
-        self._text(f"seed {v['seed']}", self.font, MUTED, x0 + w - 70, 20)
+        self._text(f"{self.stage} · seed {v['seed']}", self.font, MUTED, x0 + w - 110, 20)
         self._text(Path(self.current).name, self.font, TEXT, x0, 44)
 
         y = 74  # stats
@@ -221,10 +221,11 @@ class Dashboard:
             self._label(name, cx, y)
             self._text(value, self.font, TEXT, cx, y + 16)
         y += 46
-        pygame.draw.rect(self.screen, SURFACE, (x0, y, w, 8), border_radius=4)
-        done = int(w * min(1.0, v["x"] / FLAG_X))
-        pygame.draw.rect(self.screen, GOOD, (x0, y, done, 8), border_radius=4)
-        self._text("flag", self.small, MUTED, x0 + w - 24, y + 10)
+        if self.stage == "1-1":  # FLAG_X is 1-1's flag; other stages have no known one
+            pygame.draw.rect(self.screen, SURFACE, (x0, y, w, 8), border_radius=4)
+            done = int(w * min(1.0, v["x"] / FLAG_X))
+            pygame.draw.rect(self.screen, GOOD, (x0, y, done, 8), border_radius=4)
+            self._text("flag", self.small, MUTED, x0 + w - 24, y + 10)
 
         y += 30  # action probabilities
         self._label("action probabilities (sampled)", x0, y)
