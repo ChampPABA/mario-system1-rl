@@ -23,6 +23,8 @@ MAX_QUEUED = 3  # shown frames waiting for the mixer; older ones are dropped so 
 CHUNK = 256  # mixer buffer in samples (~8 ms)
 SYNC_RAM = [a for a in range(0x800) if not 0x100 <= a < 0x200]  # all RAM except the CPU stack
 
+AREA = (0x760, 0x74E, 0x750)  # area number, area type, area pointer: change together at pipes
+
 
 def rom_path() -> Path:
     import gym_super_mario_bros
@@ -52,7 +54,7 @@ class RomAudio:
     def __init__(self, display_fps: int = 60) -> None:
         if RomAudio.live is not None:
             RomAudio.live.close()
-        self.muted, self.frames = False, 0
+        self.muted, self.frames, self.resyncs, self.apart = False, 0, 0, 0
         self.due: deque[np.ndarray] = deque()  # emulated, waiting for their frame to be shown
         self.out: list[np.ndarray] = []  # shown, waiting for the mixer
         self.retro: Any = None
@@ -105,8 +107,11 @@ class RomAudio:
     def attach(self, env: Any) -> None:
         """Mirror `env`'s emulator: every reset copies its RAM, every frame its button byte.
 
-        Frames nes-py runs on its own (pipe and area skips in smb_env._did_step) bypass this;
-        none happen in 1-1 with SIMPLE_MOVEMENT (no Down). Add Down and the mirror would drift."""
+        nes-py runs some frames inside its own step (smb_env._did_step: pipe and area-change
+        skips) that the mirror never sees, so it would stay in the old area (1-2's exit pipe:
+        underground music above ground). After each frame the area bytes (AREA) are compared;
+        when they differ for more than 2 frames in a row (the mirror reads one frame ahead, so
+        1 is normal) nes-py's RAM is copied again, as at reset but without touching the sound."""
         inner_reset, inner_step = env._env.reset, env._env.step
 
         def reset(*args: Any, **kwargs: Any) -> Any:
@@ -116,7 +121,9 @@ class RomAudio:
 
         def step(press: int) -> Any:
             self.step(press)
-            return inner_step(press)
+            out = inner_step(press)
+            self.check_area(env.ram)
+            return out
 
         env._env.reset, env._env.step = reset, step
 
@@ -125,9 +132,22 @@ class RomAudio:
         if not self.available:
             return
         self.retro.reset()
+        self.copy(ram)
+        self.frames = self.apart = 0
+
+    def copy(self, ram: np.ndarray) -> None:
         for address in SYNC_RAM:
             self.retro.data.memory.assign(address, "|u1", int(ram[address]))
-        self.frames = 0
+
+    def check_area(self, ram: np.ndarray) -> None:
+        """Copy nes-py's RAM again once the mirror has been in another area for 3 frames."""
+        if not self.available:
+            return
+        mirror = self.ram()
+        self.apart = self.apart + 1 if any(mirror[a] != ram[a] for a in AREA) else 0
+        if self.apart > 2:
+            self.copy(ram)
+            self.apart, self.resyncs = 0, self.resyncs + 1
 
     def step(self, press: int) -> None:
         """Advance the mirror one frame; its sound waits until show() puts that frame on screen."""
