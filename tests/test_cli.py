@@ -115,3 +115,22 @@ def test_train_stage(monkeypatch, tmp_path):
     progress.model = SimpleNamespace(save=lambda path: None, logger=MagicMock())
     progress.evaluate()
     assert seen["stage"] == "1-2"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--resume", "missing.zip", "--steps", "10"],
+        ["--resume", "checkpoints/best.zip", "--start", "checkpoints/best.zip", "--steps", "10"],
+        ["--resume", "checkpoints/best.zip", "--steps", "1"],
+    ],
+)
+def test_resume_args(args):
+    env = os.environ | {"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
+    result = subprocess.run(
+        [sys.executable, "-m", "mario_rl.train", *args],
+        capture_output=True, text=True, env=env, timeout=60,
+    )  # fmt: skip
+    assert result.returncode == 1
+    lines = result.stderr.strip().splitlines()
+    assert len(lines) == 1 and lines[0].startswith("error:")

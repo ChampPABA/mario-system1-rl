@@ -7,7 +7,7 @@ import torch
 
 from mario_rl.bc import train_bc
 from mario_rl.env import MarioEnv
-from mario_rl.train import build_model, format_line, load_actor, summary
+from mario_rl.train import Progress, build_model, format_line, load_actor, resume, summary
 
 
 @pytest.fixture(scope="module")
@@ -91,3 +91,43 @@ def test_summary():
 
 def test_summary_empty():
     assert summary(deque())["episodes"] == 0
+
+
+def test_resume(env, tmp_path):
+    saved = build_model(env)
+    saved.num_timesteps = 4096
+    saved.save(tmp_path / "ppo.zip")
+    model = resume(tmp_path / "ppo.zip", env)
+    assert model.num_timesteps == 4096
+    for key, value in saved.policy.state_dict().items():  # actor and critic
+        assert torch.equal(model.policy.state_dict()[key], value), key
+    assert Progress(tmp_path, 100_000, 100_000, start=4096).next_save == 100_000
+    progress = Progress(tmp_path, 100_000, 50_000, start=1_500_000)
+    assert (progress.next_save, progress.next_eval) == (1_600_000, 1_550_000)
+
+
+def test_resume_best(monkeypatch, tmp_path):
+    """A worse eval after resume leaves the better best.zip alone."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from mario_rl import evaluate as evaluate_module
+
+    (tmp_path / "best.zip").write_text("old")
+    (tmp_path / "best.json").write_text(json.dumps({"clear": 0.9, "median_frames": 500}))
+    monkeypatch.setattr(
+        evaluate_module,
+        "evaluate",
+        lambda *a, **k: {
+            "clear_rate": 0.5,
+            "death_rate": 0.5,
+            "stall_rate": 0.0,
+            "median_frames_to_flag": 400,
+        },
+    )
+    progress = Progress(tmp_path, 1, 1, start=4096)
+    progress.model = SimpleNamespace(
+        save=lambda path: path.write_text("new"), logger=MagicMock(), num_timesteps=5000
+    )
+    progress.evaluate()
+    assert (tmp_path / "best.zip").read_text() == "old"
