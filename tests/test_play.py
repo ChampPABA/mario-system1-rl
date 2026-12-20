@@ -112,8 +112,12 @@ def test_no_zips(tmp_path):
     for name in ("ppo-1000k.zip", "ppo-100k.zip", "champ/best.zip"):
         (tmp_path / name).touch()
     assert [Path(p).name for p in list_models(tmp_path)] == [
-        "best.zip", "ppo-100k.zip", "ppo-1000k.zip", "jev"
+        "jev", "best.zip", "ppo-100k.zip", "ppo-1000k.zip"
     ]  # fmt: skip
+    (tmp_path / "bc.zip").touch()
+    (tmp_path / "best.zip").touch()
+    names = [Path(p).name for p in list_models(tmp_path)]
+    assert names[:3] == ["best.zip", "bc.zip", "jev"]  # pinned on top
 
 
 def test_mute():

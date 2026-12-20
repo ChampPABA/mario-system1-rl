@@ -6,6 +6,7 @@ import sys
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -46,12 +47,23 @@ class Switch(Exception):
 
 
 def list_models(root: Path = Path("checkpoints")) -> list[str]:
-    """Every checkpoint zip under `root` (ppo-100k before ppo-1000k) plus `jev`."""
+    """Pinned first (best, bc, jev), then every other zip under `root`, ppo-100k before 1000k."""
     paths = sorted(
         root.rglob("*.zip"),
         key=lambda p: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", str(p))],
     )
-    return [*map(str, paths), "jev"]
+    pinned = [str(root / n) for n in ("best.zip", "bc.zip") if (root / n).exists()]
+    return [*pinned, "jev", *(str(p) for p in paths if str(p) not in pinned)]
+
+
+def label(name: str) -> str:
+    """List text: path under checkpoints/ without .zip; `jev` names its source."""
+    if name == "jev":
+        return "jev  (TypeSafe API)"
+    path = Path(name)
+    with suppress(ValueError):
+        path = path.relative_to("checkpoints")
+    return str(path.with_suffix(""))
 
 
 def load_player(name: str) -> Any:
@@ -172,6 +184,9 @@ class Dashboard:
         self.small = pygame.font.Font(sans, 13)
         self.big = pygame.font.Font(sans, 22)
         self.mono = pygame.font.Font(mono, 14)
+        self.mono_bold = pygame.font.Font(
+            pygame.font.match_font("dejavusansmono,liberationmono,monospace", bold=True), 14
+        )
         self.sound = Sound()
         self.models, self.current = models, current
         self.cursor = models.index(current) if current in models else 0
@@ -185,10 +200,13 @@ class Dashboard:
         """Load models[index]; on success raise Switch, else keep the current model."""
         name = self.models[index]
         self.cursor = index
+        pygame.draw.rect(self.screen, BG, (GAME_W, 0, PANEL_W, 42))
+        self._text(f"Loading {label(name)}...", self.big, WARN, GAME_W + 20, 14)
+        pygame.display.flip()
         try:
             player = load_player(name)
         except Exception as e:  # trust boundary: bad zip, wrong shape, no API key
-            self.error = f"{Path(name).name}: {str(e).splitlines()[0] if str(e) else type(e)}"
+            self.error = f"{label(name)}: {str(e).splitlines()[0] if str(e) else type(e)}"
             return
         self.current, self.error = name, ""
         raise Switch(player, name)
@@ -294,33 +312,43 @@ class Dashboard:
             ry += 17
         y += GRID_ROWS * 13 + 14
 
+        n = len(self.models)
         self._label("model  (click, or Up/Down + Enter)", x0, y)
+        self._text(f"{self.cursor + 1}/{n}", self.small, MUTED, x0 + w - 40, y)
         y += 20
         shown = LIST_ROWS - bool(self.error)  # the error line takes the last row's place
-        top = min(max(0, self.cursor - shown // 2), max(0, len(self.models) - shown))
-        self.rows = []
-        for index in range(top, min(top + shown, len(self.models))):
-            rect = pygame.Rect(x0, y, w, 19)
+        top = min(max(0, self.cursor - shown // 2), max(0, n - shown))
+        divider = self.models.index("jev") + 1 if "jev" in self.models else 0
+        list_y, self.rows = y, []
+        for index in range(top, min(top + shown, n)):
+            rect = pygame.Rect(x0, y, w - 10, 19)
             if index == self.cursor:
                 pygame.draw.rect(self.screen, SURFACE, rect, border_radius=3)
-            name = self.models[index]
-            mark = "> " if name == self.current else "  "
-            self._text(
-                mark + name, self.mono, TEXT if name == self.current else MUTED, x0 + 4, y + 1
-            )
+            playing = self.models[index] == self.current
+            text = ("● " if playing else "  ") + label(self.models[index])
+            font, color = (self.mono_bold, TEXT) if playing else (self.mono, MUTED)
+            self._text(text, font, color, x0 + 4, y + 1)
+            if index == divider - 1 and index + 1 < n:  # pinned above, other checkpoints below
+                pygame.draw.line(self.screen, LINE, (x0, y + 19), (x0 + w - 10, y + 19))
             self.rows.append((rect, index))
             y += 19
+        if n > shown:  # scrollbar
+            track = shown * 19
+            pygame.draw.rect(self.screen, SURFACE, (x0 + w - 4, list_y, 4, track), border_radius=2)
+            thumb = max(12, track * shown // n)
+            ty = list_y + (track - thumb) * top // max(1, n - shown)
+            pygame.draw.rect(self.screen, MUTED, (x0 + w - 4, ty, 4, thumb), border_radius=2)
         y = GAME_H - 64
         if self.error:
             self._text(self.error[:60], self.small, BAD, x0, y - 4)
         y += 16
         self.buttons = {}
-        for i, (key, label) in enumerate((("restart", "Restart  R"), ("mute", self.sound.label))):
+        for i, (key, caption) in enumerate((("restart", "Restart  R"), ("mute", self.sound.label))):
             rect = pygame.Rect(x0 + i * 130, y, 120, 32)
             pygame.draw.rect(self.screen, SURFACE, rect, border_radius=6)
             pygame.draw.rect(self.screen, LINE, rect, 1, border_radius=6)
-            off = (120 - self.font.size(label)[0]) // 2
-            self._text(label, self.font, TEXT, rect.x + off, rect.y + 7)
+            off = (120 - self.font.size(caption)[0]) // 2
+            self._text(caption, self.font, TEXT, rect.x + off, rect.y + 7)
             self.buttons[key] = rect
         self._text("Q quit", self.small, MUTED, x0 + w - 44, y + 9)
 
